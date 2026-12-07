@@ -11,7 +11,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   ].join(',');
 
   return Array.from(container.querySelectorAll<HTMLElement>(selectors)).filter(
-    (el) => !el.hasAttribute('disabled') && el.offsetParent !== null
+    (el) => !el.hasAttribute('disabled') && (el.offsetParent !== null || el.getClientRects().length > 0)
   );
 }
 

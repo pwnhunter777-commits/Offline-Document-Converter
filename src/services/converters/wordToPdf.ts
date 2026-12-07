@@ -48,8 +48,13 @@ export function sanitizeWordHtml(rawHtml: string): string {
 
 export async function extractWordPreview(file: File): Promise<WordPreviewResult> {
   const arrayBuffer = await file.arrayBuffer();
+  const maybeNodeBuffer = (globalThis as {Buffer?: {from(ab: ArrayBuffer): unknown}}).Buffer;
+  const mammothInput = maybeNodeBuffer
+    ? ({arrayBuffer, buffer: maybeNodeBuffer.from(arrayBuffer)} as {arrayBuffer: ArrayBuffer})
+    : {arrayBuffer};
+
   const result = await mammoth.convertToHtml(
-    {arrayBuffer},
+    mammothInput,
     {
       convertImage: mammoth.images.imgElement((image) =>
         image.read('base64').then((imageBuffer) => ({
@@ -702,18 +707,14 @@ export async function convertWordHtmlToPdf(
         const cell = row.cells[cIdx];
         const layout = cellLayouts[cIdx];
 
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.25);
         if (row.isHeaderRow || cell?.isHeader) {
           pdf.setFillColor(241, 245, 249);
           pdf.rect(cellX, cursorY, colW, rowH, 'FD');
         } else {
-          pdf.setDrawColor(203, 213, 225);
-          pdf.setLineWidth(0.25);
           pdf.rect(cellX, cursorY, colW, rowH, 'S');
         }
-
-        pdf.setDrawColor(203, 213, 225);
-        pdf.setLineWidth(0.25);
-        pdf.rect(cellX, cursorY, colW, rowH, 'S');
 
         if (!cell || !layout) continue;
 

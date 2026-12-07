@@ -91,6 +91,13 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
   const renderedCountRef = useRef(0);
   const thumbnailsRef = useRef<PageThumbnailItem[]>([]);
   const zoomPanelRef = useRef<HTMLDivElement>(null);
+  const prevFileKeyRef = useRef<File | null>(file);
+
+  if (prevFileKeyRef.current !== file) {
+    prevFileKeyRef.current = file;
+    renderedCountRef.current = 0;
+    thumbnailsRef.current = [];
+  }
 
   const activePassword = externalPassword !== undefined ? externalPassword : localPassword;
 

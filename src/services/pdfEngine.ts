@@ -1,9 +1,11 @@
 import {EncryptedPDFError} from 'pdf-lib';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 // Configure pdf.js worker locally from bundled asset — zero external CDN dependency!
-if (typeof pdfWorkerUrl === 'string' && pdfWorkerUrl.length > 0) {
+if (typeof process !== 'undefined' && process.env?.VITEST) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs-dist/legacy/build/pdf.worker.mjs';
+} else if (typeof pdfWorkerUrl === 'string' && pdfWorkerUrl.length > 0) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 }
 
@@ -61,9 +63,14 @@ export async function yieldToMainThread(): Promise<void> {
 export async function loadPdfDocument(data: ArrayBuffer, password?: string) {
   // Pass a copy so pdf.js worker transfer doesn't detach the caller's ArrayBuffer
   const copy = data.slice(0);
+  const standardFontDataUrl =
+    typeof process !== 'undefined' && process.env?.VITEST
+      ? `${process.cwd()}/public/standard_fonts/`
+      : '/standard_fonts/';
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(copy),
     useWorkerFetch: false,
+    standardFontDataUrl,
     ...(password !== undefined ? {password} : {}),
   });
   try {

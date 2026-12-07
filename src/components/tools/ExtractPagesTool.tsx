@@ -252,7 +252,11 @@ export const ExtractPagesTool: React.FC<ToolProps> = ({
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
-                  disabled={progress !== null || selectedPages.length === 0}
+                  disabled={
+                    progress !== null ||
+                    totalPages === 0 ||
+                    (selectedPages.length === 0 && rangeText.trim() === '')
+                  }
                   onClick={handleExtract}
                   className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
                 >
