@@ -1,7 +1,7 @@
-import DOMPurify from 'dompurify';
 import {jsPDF} from 'jspdf';
 import mammoth from 'mammoth';
 import {yieldToMainThread} from '../pdfEngine';
+import {sanitizeHtmlStrict} from '../security';
 
 export interface WordPreviewResult {
   html: string;
@@ -9,41 +9,7 @@ export interface WordPreviewResult {
 }
 
 export function sanitizeWordHtml(rawHtml: string): string {
-  const purifier = DOMPurify;
-  purifier.addHook('afterSanitizeAttributes', (node) => {
-    if (node.hasAttribute('href')) {
-      const href = (node.getAttribute('href') ?? '').trim();
-      if (!/^(?:https?:|mailto:|#)/i.test(href)) {
-        node.removeAttribute('href');
-      } else {
-        node.setAttribute('rel', 'noopener noreferrer');
-      }
-    }
-  });
-
-  try {
-    return purifier.sanitize(rawHtml, {
-      FORBID_TAGS: [
-        'script',
-        'iframe',
-        'object',
-        'embed',
-        'form',
-        'input',
-        'textarea',
-        'select',
-        'button',
-        'style',
-        'link',
-        'meta',
-        'base',
-      ],
-      FORBID_ATTR: ['style'],
-      ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|data:image\/(?:png|jpeg|jpg|gif|webp);base64,|#)/i,
-    });
-  } finally {
-    purifier.removeHook('afterSanitizeAttributes');
-  }
+  return sanitizeHtmlStrict(rawHtml).html;
 }
 
 export async function extractWordPreview(file: File): Promise<WordPreviewResult> {

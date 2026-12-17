@@ -1,32 +1,16 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {CheckCircle2, Download, Loader2} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import {CheckCircle2, Download, FolderPlus, Loader2} from 'lucide-react';
 import {convertWordHtmlToPdf, extractWordPreview} from '../../services/converters/wordToPdf';
-import type {HistoryStatus, ToolId} from '../../types';
 import {downloadBlob, formatBytes, generateId, stripExtension} from '../../utils/format';
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 export const WordToPdfTool: React.FC<ToolProps> = ({
   t,
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [previewHtml, setPreviewHtml] = useState<string>('');
@@ -34,19 +18,25 @@ export const WordToPdfTool: React.FC<ToolProps> = ({
   const [progress, setProgress] = useState<number | null>(null);
   const [resultBlob, setResultBlob] = useState<Blob | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const loadTokenRef = useRef(0);
 
   const loadDocx = async (file: File) => {
+    const token = ++loadTokenRef.current;
     setLoadingPreview(true);
     setResultBlob(null);
     try {
       const res = await extractWordPreview(file);
+      if (token !== loadTokenRef.current) return;
       setPreviewHtml(res.html);
     } catch {
+      if (token !== loadTokenRef.current) return;
       onNotify('error', t.corruptedFileError);
       setItems([]);
       setPreviewHtml('');
     } finally {
-      setLoadingPreview(false);
+      if (token === loadTokenRef.current) {
+        setLoadingPreview(false);
+      }
     }
   };
 
@@ -71,6 +61,10 @@ export const WordToPdfTool: React.FC<ToolProps> = ({
   const handleConvert = async () => {
     if (!activeFile) {
       onNotify('error', t.noFilesSelected);
+      return;
+    }
+    if (loadingPreview || !previewHtml.trim()) {
+      onNotify('error', t.corruptedFileError);
       return;
     }
     const controller = new AbortController();
@@ -133,6 +127,7 @@ export const WordToPdfTool: React.FC<ToolProps> = ({
           void loadDocx(files[0]);
         }}
         onRemoveFile={() => {
+          loadTokenRef.current += 1;
           abortRef.current?.abort();
           setItems([]);
           setPreviewHtml('');
@@ -143,6 +138,7 @@ export const WordToPdfTool: React.FC<ToolProps> = ({
         onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
         onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="word-to-pdf"
       />
 
       {activeFile && (
@@ -178,16 +174,32 @@ export const WordToPdfTool: React.FC<ToolProps> = ({
             </button>
 
             {resultBlob && (
-              <button
-                type="button"
-                onClick={() => downloadBlob(resultBlob, outputName)}
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {t.downloadResult} ({formatBytes(resultBlob.size)})
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!downloadBlob(resultBlob, outputName)) {
+                      onNotify('error', t.downloadFailedError);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {t.downloadResult} ({formatBytes(resultBlob.size)})
+                  </span>
+                </button>
+                {onSaveToVault && (
+                  <button
+                    type="button"
+                    onClick={() => void onSaveToVault(resultBlob, outputName, 'pdf', 'word-to-pdf')}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>{t.vaultSaveToVault}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 

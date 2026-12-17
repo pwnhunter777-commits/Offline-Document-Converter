@@ -93,9 +93,17 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
   const zoomPanelRef = useRef<HTMLDivElement>(null);
   const prevFileKeyRef = useRef<File | null>(file);
 
+  const releaseCanvases = (items: PageThumbnailItem[]) => {
+    for (const item of items) {
+      item.sourceCanvas.width = 0;
+      item.sourceCanvas.height = 0;
+    }
+  };
+
   if (prevFileKeyRef.current !== file) {
     prevFileKeyRef.current = file;
     renderedCountRef.current = 0;
+    releaseCanvases(thumbnailsRef.current);
     thumbnailsRef.current = [];
   }
 
@@ -103,15 +111,30 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
 
   useAccessibleDialog(zoomPage !== null, () => setZoomPage(null), zoomPanelRef);
 
+  // Release canvas memory on unmount
+  useEffect(() => {
+    return () => {
+      releaseCanvases(thumbnailsRef.current);
+      thumbnailsRef.current = [];
+    };
+  }, []);
+
   // Reset pagination & password state when file changes
   useEffect(() => {
     setThumbnails([]);
+    releaseCanvases(thumbnailsRef.current);
     thumbnailsRef.current = [];
     renderedCountRef.current = 0;
     setTotalPages(0);
     setVisibleLimit(maxPreviewLimit);
     setZoomPage(null);
-    setZoomHiResCanvas(null);
+    setZoomHiResCanvas((prev) => {
+      if (prev) {
+        prev.width = 0;
+        prev.height = 0;
+      }
+      return null;
+    });
     setPasswordNeeded(false);
     setIncorrectPassword(false);
     setLocalPassword(externalPassword);
@@ -182,13 +205,26 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
   // Re-render zoomed page at crisp 1.5x scale instead of scaling up the 0.55x thumbnail
   useEffect(() => {
     if (!zoomPage) {
-      setZoomHiResCanvas(null);
+      setZoomHiResCanvas((prev) => {
+        if (prev) {
+          prev.width = 0;
+          prev.height = 0;
+        }
+        return null;
+      });
       setLoadingZoomHiRes(false);
       return;
     }
 
     let cancelled = false;
-    setZoomHiResCanvas(null);
+    let localHiCanvas: HTMLCanvasElement | null = null;
+    setZoomHiResCanvas((prev) => {
+      if (prev) {
+        prev.width = 0;
+        prev.height = 0;
+      }
+      return null;
+    });
     setLoadingZoomHiRes(true);
 
     const renderHighRes = async () => {
@@ -202,7 +238,11 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
         const hiCanvas = await renderPdfPageToCanvas(pdfDoc, zoomPage.pageNumber, 1.5);
         await destroyPdfDocument(pdfDoc);
         if (!cancelled) {
+          localHiCanvas = hiCanvas;
           setZoomHiResCanvas(hiCanvas);
+        } else {
+          hiCanvas.width = 0;
+          hiCanvas.height = 0;
         }
       } catch {
         // Fallback smoothly to thumbnail canvas already shown
@@ -214,6 +254,10 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
     void renderHighRes();
     return () => {
       cancelled = true;
+      if (localHiCanvas) {
+        localHiCanvas.width = 0;
+        localHiCanvas.height = 0;
+      }
     };
   }, [zoomPage, file, activePassword]);
 
@@ -337,7 +381,7 @@ export const PdfThumbnailGrid: React.FC<PdfThumbnailGridProps> = ({
                   }}
                   title={t.previewLabel}
                   aria-label={`${t.previewLabel} ${thumb.pageNumber}`}
-                  className="absolute top-3 right-3 w-7 h-7 rounded-lg bg-slate-900/75 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                  className="absolute top-3 right-3 w-7 h-7 rounded-lg bg-slate-900/75 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
                 </button>

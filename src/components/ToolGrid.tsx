@@ -1,10 +1,10 @@
 import React from 'react';
 import {ArrowRight, Search, X} from 'lucide-react';
 import type {TranslationDictionary} from '../i18n/translations';
-import {TOOL_DEFINITIONS, type ToolId} from '../types';
+import {TOOL_DEFINITIONS, type ToolCategory, type ToolId} from '../types';
 import {ToolIcon} from './ToolIcon';
 
-export type CategoryFilter = 'all' | 'convert' | 'organize' | 'optimize';
+export type CategoryFilter = 'all' | ToolCategory;
 
 interface ToolGridProps {
   t: TranslationDictionary;
@@ -41,18 +41,17 @@ export const ToolGrid: React.FC<ToolGridProps> = ({
     {id: 'convert', label: t.filterConvert},
     {id: 'organize', label: t.filterOrganize},
     {id: 'optimize', label: t.filterOptimize},
+    {id: 'security', label: t.filterSecurity},
+    {id: 'utilities', label: t.filterUtilities},
   ];
 
   return (
-    <section id="tools-directory" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <section id="tools-directory" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
             {t.allToolsHeading}
           </h2>
-          <p className="mt-1.5 text-sm sm:text-base text-slate-600 dark:text-slate-400">
-            {t.allToolsSubheading}
-          </p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -85,7 +84,7 @@ export const ToolGrid: React.FC<ToolGridProps> = ({
                 key={f.id}
                 type="button"
                 onClick={() => onCategoryChange(f.id)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   category === f.id
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -122,15 +121,15 @@ export const ToolGrid: React.FC<ToolGridProps> = ({
                 className="group flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-blue-400 dark:hover:border-blue-500 transition-colors"
               >
                 <div>
-                  <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                    <ToolIcon toolId={tool.id} className="w-5 h-5" />
+                  <div className="flex items-center gap-2">
+                    <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                      <ToolIcon toolId={tool.id} className="w-5 h-5" />
+                    </div>
                   </div>
+
                   <h3 className="mt-4 font-display text-base font-semibold text-slate-900 dark:text-white">
                     {copy.name}
                   </h3>
-                  <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {copy.shortDesc}
-                  </p>
                 </div>
 
                 <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">

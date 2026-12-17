@@ -5,15 +5,22 @@ import {
   ArrowUp,
   File as FileIcon,
   FileText,
+  FolderOpen,
   Image as ImageIcon,
-  ShieldCheck,
   Trash2,
   UploadCloud,
   X,
 } from 'lucide-react';
 import type {TranslationDictionary} from '../i18n/translations';
-import {formatBytes, verifyFileSignature} from '../utils/format';
+import {
+  getSecurityPolicy,
+  validateFileSecurity,
+  type ValidatedFileKind,
+} from '../services/security';
+import {logSecurityEvent} from '../services/securityLog';
+import {formatBytes} from '../utils/format';
 import {ConfirmDialog} from './ConfirmDialog';
+import {VaultPickerModal} from './VaultPickerModal';
 
 export interface UploadedFileItem {
   id: string;
@@ -23,7 +30,7 @@ export interface UploadedFileItem {
 interface FileUploadZoneProps {
   t: TranslationDictionary;
   accept: string;
-  expectedKind: 'pdf' | 'docx' | 'image';
+  expectedKind: ValidatedFileKind | ValidatedFileKind[];
   multiple?: boolean;
   files: UploadedFileItem[];
   onFilesAdded: (newFiles: File[]) => void;
@@ -37,6 +44,7 @@ interface FileUploadZoneProps {
   confirmLargeFileBytes?: number;
   uploadProgress?: number | null;
   onCancelProcessing?: () => void;
+  toolId?: string;
 }
 
 const LARGE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -58,29 +66,105 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   confirmLargeFileBytes,
   uploadProgress = null,
   onCancelProcessing,
+  toolId,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
   const [pendingLargeFiles, setPendingLargeFiles] = useState<File[] | null>(null);
+  const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
 
-  const validateAndEmit = async (rawList: FileList | null) => {
-    if (!rawList || rawList.length === 0) return;
-    const candidates = Array.from(rawList);
+  const allowedKinds: ValidatedFileKind[] = Array.isArray(expectedKind)
+    ? expectedKind
+    : [expectedKind];
+
+  const validateCandidateFiles = async (candidates: File[]) => {
+    if (candidates.length === 0) return;
+    const policy = getSecurityPolicy();
+
     if (!multiple && candidates.length > 1) {
       onInfo?.(t.singleFileOnlyUsed);
     }
-    const selected = multiple ? candidates : [candidates[0]];
-    const valid: File[] = [];
 
-    for (const file of selected) {
-      if (file.size === 0) {
-        onValidationError(`${file.name}: ${t.corruptedFileError}`);
-        continue;
+    const rawSelected = multiple ? candidates : [candidates[0]];
+
+    let selected = rawSelected;
+    if (multiple) {
+      const seenKeys = new Set(
+        files.map((item) => `${item.file.name}::${item.file.size}::${item.file.lastModified}`)
+      );
+      const deduped: File[] = [];
+      let skippedDuplicates = 0;
+      for (const file of rawSelected) {
+        const key = `${file.name}::${file.size}::${file.lastModified}`;
+        if (seenKeys.has(key)) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        seenKeys.add(key);
+        deduped.push(file);
       }
-      const ok = await verifyFileSignature(file, expectedKind);
-      if (!ok) {
-        onValidationError(`${file.name}: ${t.invalidFileError}`);
+      if (skippedDuplicates > 0) {
+        onInfo?.(t.duplicateFileSkipped);
+      }
+      selected = deduped;
+      if (selected.length === 0) {
+        if (inputRef.current) inputRef.current.value = '';
+        return;
+      }
+    }
+
+    if (multiple && files.length + selected.length > policy.maxBatchFiles) {
+      void logSecurityEvent({
+        category: 'size_limit_exceeded',
+        severity: 'block',
+        toolId,
+        rule: 'max_batch_files',
+        detail: `${files.length + selected.length}>${policy.maxBatchFiles}`,
+      });
+      onValidationError(`${t.secBatchLimitMsg} (${policy.maxBatchFiles})`);
+      return;
+    }
+
+    const valid: File[] = [];
+    for (const file of selected) {
+      const check = await validateFileSecurity(file, allowedKinds, policy);
+      if (!check.valid) {
+        if (check.reason === 'size_limit_exceeded') {
+          void logSecurityEvent({
+            category: 'size_limit_exceeded',
+            severity: 'block',
+            toolId,
+            rule: 'max_file_size_mb',
+            detail: check.detail,
+          });
+          onValidationError(`${file.name}: ${t.secFileTooLargeMsg} (${policy.maxFileSizeMb} MB)`);
+        } else if (check.reason === 'zip_bomb' || check.reason === 'ooxml_structure_invalid') {
+          void logSecurityEvent({
+            category: 'zip_bomb_blocked',
+            severity: 'block',
+            toolId,
+            rule: check.reason,
+          });
+          onValidationError(`${file.name}: ${t.secZipBombMsg}`);
+        } else if (check.reason === 'empty_file') {
+          void logSecurityEvent({
+            category: 'validation_blocked',
+            severity: 'block',
+            toolId,
+            rule: 'empty_file',
+          });
+          onValidationError(`${file.name}: ${t.corruptedFileError}`);
+        } else {
+          void logSecurityEvent({
+            category: 'validation_blocked',
+            severity: 'block',
+            toolId,
+            rule: check.reason ?? 'signature_mismatch',
+            detail: check.detail,
+          });
+          onValidationError(`${file.name}: ${t.invalidFileError}`);
+        }
         continue;
       }
       valid.push(file);
@@ -91,6 +175,22 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
     }
 
     if (valid.length === 0) return;
+
+    const totalBatchMb =
+      (files.reduce((acc, item) => acc + item.file.size, 0) +
+        valid.reduce((acc, f) => acc + f.size, 0)) /
+      (1024 * 1024);
+    if (totalBatchMb > policy.maxBatchTotalSizeMb) {
+      void logSecurityEvent({
+        category: 'size_limit_exceeded',
+        severity: 'block',
+        toolId,
+        rule: 'max_batch_total_mb',
+        detail: `${Math.round(totalBatchMb)}>${policy.maxBatchTotalSizeMb}`,
+      });
+      onValidationError(`${t.secFileTooLargeMsg} (${policy.maxBatchTotalSizeMb} MB batch max)`);
+      return;
+    }
 
     if (
       confirmLargeFileBytes !== undefined &&
@@ -104,6 +204,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
   };
 
   const hasLargeFile = files.some((item) => item.file.size > LARGE_FILE_BYTES);
+  const primaryKind = allowedKinds[0];
 
   return (
     <div className="space-y-4">
@@ -126,7 +227,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
           e.preventDefault();
           dragCounterRef.current = 0;
           setIsDragging(false);
-          void validateAndEmit(e.dataTransfer.files);
+          void validateCandidateFiles(Array.from(e.dataTransfer.files));
         }}
         onClick={() => inputRef.current?.click()}
         role="button"
@@ -149,7 +250,7 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
           accept={accept}
           multiple={multiple}
           className="hidden"
-          onChange={(e) => void validateAndEmit(e.target.files)}
+          onChange={(e) => void validateCandidateFiles(Array.from(e.target.files ?? []))}
         />
 
         <div className="mx-auto w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -164,17 +265,23 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
           <span className="inline-flex items-center justify-center min-h-[42px] px-5 py-2 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors">
             {t.browseFiles}
           </span>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setVaultPickerOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+          >
+            <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <span>{t.pickFromVault}</span>
+          </button>
         </div>
 
         <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
           {t.supportedFormatsLabel}: <span className="font-mono text-slate-700 dark:text-slate-300">{supportedLabel}</span>
         </p>
-      </div>
-
-      {/* Privacy assurance line */}
-      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 px-1">
-        <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-        <span>{t.localPrivacyBanner}</span>
       </div>
 
       {/* Large file warning */}
@@ -216,14 +323,8 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
       {/* Uploaded file list */}
       {files.length > 0 && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-          <div className="px-4 py-3 flex items-center justify-between gap-4">
-            <div className="text-xs text-slate-600 dark:text-slate-300">
-              <span className="font-semibold text-slate-900 dark:text-white font-mono tabular-nums">
-                {files.length}
-              </span>{' '}
-              {reorderHint && <span className="hidden sm:inline">· {reorderHint}</span>}
-            </div>
-            {onClearAll && files.length > 1 && (
+          {onClearAll && files.length > 1 && (
+            <div className="px-4 py-3 flex items-center justify-end">
               <button
                 type="button"
                 onClick={onClearAll}
@@ -231,15 +332,15 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
               >
                 {t.clearAll}
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {files.map((item, idx) => (
             <div key={item.id} className="px-4 py-3 flex items-center gap-3">
               <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                {expectedKind === 'image' ? (
+                {primaryKind === 'image' ? (
                   <ImageIcon className="w-5 h-5" />
-                ) : expectedKind === 'pdf' ? (
+                ) : primaryKind === 'pdf' ? (
                   <FileText className="w-5 h-5" />
                 ) : (
                   <FileIcon className="w-5 h-5" />
@@ -310,6 +411,15 @@ export const FileUploadZone: React.FC<FileUploadZoneProps> = ({
             onFilesAdded(confirmed);
           }
         }}
+      />
+
+      <VaultPickerModal
+        open={vaultPickerOpen}
+        allowedKinds={allowedKinds}
+        multiple={multiple}
+        t={t}
+        onClose={() => setVaultPickerOpen(false)}
+        onPickFiles={(picked) => void validateCandidateFiles(picked)}
       />
     </div>
   );

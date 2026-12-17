@@ -1,9 +1,7 @@
-import React, {useEffect, useState} from 'react';
-import {CheckCircle2, Download, Loader2} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import React, {useEffect, useRef, useState} from 'react';
+import {CheckCircle2, Download, FolderPlus, Loader2} from 'lucide-react';
 import {removePdfPages} from '../../services/converters/removePdfPages';
 import {isPdfEncryptedError} from '../../services/pdfEngine';
-import type {HistoryStatus, ToolId} from '../../types';
 import {
   downloadBlob,
   formatBytes,
@@ -14,28 +12,14 @@ import {
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
 import {PdfPasswordPrompt} from '../PdfPasswordPrompt';
 import {PdfThumbnailGrid} from '../PdfThumbnailGrid';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 export const RemovePagesTool: React.FC<ToolProps> = ({
   t,
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [totalPages, setTotalPages] = useState(0);
@@ -45,9 +29,17 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
   const [progress, setProgress] = useState<number | null>(null);
   const [resultBlob, setResultBlob] = useState<Blob | null>(null);
   const [resultFile, setResultFile] = useState<File | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (initialFiles.length > 0) {
+      abortRef.current?.abort();
       setItems([{id: generateId(), file: initialFiles[0]}]);
       setPagesToRemove([]);
       setRangeText('');
@@ -115,8 +107,12 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
     setResultBlob(null);
     setResultFile(null);
 
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+
     try {
-      const blob = await removePdfPages(activeFile, targets);
+      const blob = await removePdfPages(activeFile, targets, controller.signal);
       setResultBlob(blob);
       setResultFile(new File([blob], outputName, {type: 'application/pdf'}));
 
@@ -132,6 +128,10 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
 
       onNotify('success', t.readyToDownload, outputName);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onNotify('info', t.processingCancelled);
+        return;
+      }
       if (isPdfEncryptedError(err)) {
         setEncryptedError(true);
         onNotify('error', t.passwordProtectedTitle, t.passwordProtectedLibBody);
@@ -160,6 +160,7 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
         });
       }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setProgress(null);
     }
   };
@@ -175,6 +176,7 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
         multiple={false}
         files={items}
         onFilesAdded={(files) => {
+          abortRef.current?.abort();
           setItems([{id: generateId(), file: files[0]}]);
           setPagesToRemove([]);
           setRangeText('');
@@ -184,6 +186,7 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
           setTotalPages(0);
         }}
         onRemoveFile={() => {
+          abortRef.current?.abort();
           setItems([]);
           setPagesToRemove([]);
           setRangeText('');
@@ -196,6 +199,8 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
         onValidationError={(msg) => onNotify('error', msg)}
         onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
+        onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="remove-pages"
       />
 
       {activeFile && (
@@ -272,16 +277,32 @@ export const RemovePagesTool: React.FC<ToolProps> = ({
                 </button>
 
                 {resultBlob && (
-                  <button
-                    type="button"
-                    onClick={() => downloadBlob(resultBlob, outputName)}
-                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>
-                      {t.downloadResult} ({formatBytes(resultBlob.size)})
-                    </span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!downloadBlob(resultBlob, outputName)) {
+                          onNotify('error', t.downloadFailedError);
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        {t.downloadResult} ({formatBytes(resultBlob.size)})
+                      </span>
+                    </button>
+                    {onSaveToVault && (
+                      <button
+                        type="button"
+                        onClick={() => void onSaveToVault(resultBlob, outputName, 'pdf', 'remove-pages')}
+                        className="inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                      >
+                        <FolderPlus className="w-4 h-4" />
+                        <span>{t.vaultSaveToVault}</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 

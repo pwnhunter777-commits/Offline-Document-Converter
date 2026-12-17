@@ -1,5 +1,5 @@
-import React from 'react';
-import {ArrowLeft} from 'lucide-react';
+import React, {Suspense, lazy} from 'react';
+import {ArrowLeft, Loader2} from 'lucide-react';
 import type {TranslationDictionary} from '../../i18n/translations';
 import type {HistoryStatus, ToolId} from '../../types';
 import {ToolIcon} from '../ToolIcon';
@@ -13,6 +13,37 @@ import {RemovePagesTool} from './RemovePagesTool';
 import {RotatePdfTool} from './RotatePdfTool';
 import {SplitPdfTool} from './SplitPdfTool';
 import {WordToPdfTool} from './WordToPdfTool';
+import type {ToolProps} from './toolProps';
+
+const PdfToExcelTool = lazy(() =>
+  import('./PdfToExcelTool').then((m) => ({default: m.PdfToExcelTool}))
+);
+const ExcelToPdfTool = lazy(() =>
+  import('./ExcelToPdfTool').then((m) => ({default: m.ExcelToPdfTool}))
+);
+const PptxToPdfTool = lazy(() =>
+  import('./PptxToPdfTool').then((m) => ({default: m.PptxToPdfTool}))
+);
+const OcrTool = lazy(() => import('./OcrTool').then((m) => ({default: m.OcrTool})));
+const PdfSignTool = lazy(() => import('./PdfSignTool').then((m) => ({default: m.PdfSignTool})));
+const PdfWatermarkTool = lazy(() =>
+  import('./PdfWatermarkTool').then((m) => ({default: m.PdfWatermarkTool}))
+);
+const PdfMetadataTool = lazy(() =>
+  import('./PdfMetadataTool').then((m) => ({default: m.PdfMetadataTool}))
+);
+const PdfCompareTool = lazy(() =>
+  import('./PdfCompareTool').then((m) => ({default: m.PdfCompareTool}))
+);
+const ImageCompressTool = lazy(() =>
+  import('./ImageCompressTool').then((m) => ({default: m.ImageCompressTool}))
+);
+const DocScannerTool = lazy(() =>
+  import('./DocScannerTool').then((m) => ({default: m.DocScannerTool}))
+);
+const QrBarcodeTool = lazy(() =>
+  import('./QrBarcodeTool').then((m) => ({default: m.QrBarcodeTool}))
+);
 
 interface ToolWorkspaceProps {
   toolId: ToolId;
@@ -30,6 +61,7 @@ interface ToolWorkspaceProps {
     note?: string;
   }) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
+  onSaveToVault?: ToolProps['onSaveToVault'];
 }
 
 export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
@@ -39,11 +71,12 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
   onBack,
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const meta = t.tools[toolId];
 
   const renderTool = () => {
-    const props = {t, initialFiles, onRecordHistory, onNotify};
+    const props: ToolProps = {t, initialFiles, onRecordHistory, onNotify, onSaveToVault};
     switch (toolId) {
       case 'image-to-pdf':
         return <ImageToPdfTool {...props} />;
@@ -65,6 +98,28 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         return <RemovePagesTool {...props} />;
       case 'extract-pages':
         return <ExtractPagesTool {...props} />;
+      case 'pdf-to-excel':
+        return <PdfToExcelTool {...props} />;
+      case 'excel-to-pdf':
+        return <ExcelToPdfTool {...props} />;
+      case 'pptx-to-pdf':
+        return <PptxToPdfTool {...props} />;
+      case 'ocr-tool':
+        return <OcrTool {...props} />;
+      case 'pdf-sign':
+        return <PdfSignTool {...props} />;
+      case 'pdf-watermark':
+        return <PdfWatermarkTool {...props} />;
+      case 'pdf-metadata':
+        return <PdfMetadataTool {...props} />;
+      case 'pdf-compare':
+        return <PdfCompareTool {...props} />;
+      case 'image-compress':
+        return <ImageCompressTool {...props} />;
+      case 'doc-scanner':
+        return <DocScannerTool {...props} />;
+      case 'qr-barcode':
+        return <QrBarcodeTool {...props} />;
     }
   };
 
@@ -79,7 +134,7 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         <span>{t.backToTools}</span>
       </button>
 
-      <div className="mt-4 flex items-start gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
+      <div className="mt-4 flex items-center gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
         <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
           <ToolIcon toolId={toolId} className="w-6 h-6" />
         </div>
@@ -87,13 +142,20 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
             {meta.name}
           </h1>
-          <p className="mt-1 text-sm sm:text-base text-slate-600 dark:text-slate-400">
-            {meta.shortDesc}
-          </p>
         </div>
       </div>
 
-      <div className="mt-6">{renderTool()}</div>
+      <div className="mt-6">
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 flex items-center justify-center text-blue-600 dark:text-blue-400">
+              <Loader2 className="w-6 h-6 animate-spin" />
+            </div>
+          }
+        >
+          {renderTool()}
+        </Suspense>
+      </div>
     </section>
   );
 };

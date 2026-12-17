@@ -1,3 +1,10 @@
+import {createTrackedObjectUrl, revokeTrackedObjectUrl} from '../services/resourceManager';
+import {
+  sanitizeFilename,
+  validateFileSecurity,
+  type ValidatedFileKind,
+} from '../services/security';
+
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -27,18 +34,36 @@ export function formatDateTime(ts: number, locale: 'en' | 'ta'): string {
   }
 }
 
-export function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-    a.remove();
-  }, 1500);
+export const formatDate = formatDateTime;
+
+export function downloadBlob(blob: Blob | null | undefined, filename: string): boolean {
+  if (!blob || blob.size === 0 || typeof document === 'undefined') {
+    return false;
+  }
+  const safeName = sanitizeFilename(filename, 'download');
+  let url = '';
+  let anchor: HTMLAnchorElement | null = null;
+  try {
+    url = createTrackedObjectUrl(blob, safeName);
+    anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = safeName;
+    anchor.rel = 'noopener noreferrer';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    const cleanupUrl = url;
+    const cleanupAnchor = anchor;
+    setTimeout(() => {
+      revokeTrackedObjectUrl(cleanupUrl);
+      cleanupAnchor.remove();
+    }, 15000);
+    return true;
+  } catch {
+    if (anchor) anchor.remove();
+    if (url) revokeTrackedObjectUrl(url);
+    return false;
+  }
 }
 
 export function stripExtension(filename: string): string {
@@ -98,53 +123,20 @@ export function parseFlatPages(input: string, maxPage: number): number[] | null 
 }
 
 /**
- * Magic-byte verification for local security & validation
+ * Magic-byte + MIME + extension + container verification for local security & validation
  */
 export async function verifyFileSignature(
   file: File,
-  expected: 'pdf' | 'docx' | 'image'
+  expected: ValidatedFileKind
 ): Promise<boolean> {
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const readSize = expected === 'pdf' ? 1024 : 16;
-  const slice = await file.slice(0, readSize).arrayBuffer();
-  const bytes = new Uint8Array(slice);
-
-  if (expected === 'pdf') {
-    if (ext !== 'pdf' && file.type !== 'application/pdf') return false;
-    // Accept "%PDF-" anywhere in the first 1024 bytes (some producers prepend BOM/whitespace/headers)
-    const text = String.fromCharCode(...bytes);
-    return text.includes('%PDF-');
-  }
-
-  if (expected === 'docx') {
-    if (ext !== 'docx') return false;
-    // ZIP/OOXML magic: PK\x03\x04
-    return bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05);
-  }
-
-  if (expected === 'image') {
-    const allowedExt = ['jpg', 'jpeg', 'png', 'webp'];
-    if (!allowedExt.includes(ext) && !file.type.startsWith('image/')) return false;
-    // JPEG: FF D8 FF
-    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-    // PNG: 89 50 4E 47
-    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-    // WEBP: RIFF....WEBP
-    const riff = String.fromCharCode(...bytes.slice(0, 4));
-    const webp = String.fromCharCode(...bytes.slice(8, 12));
-    const isWebp = riff === 'RIFF' && webp === 'WEBP';
-    return isJpeg || isPng || isWebp;
-  }
-
-  return false;
+  const res = await validateFileSecurity(file, [expected]);
+  return res.valid;
 }
 
 export async function detectValidFileKind(
   file: File
-): Promise<'pdf' | 'docx' | 'image' | null> {
+): Promise<ValidatedFileKind | null> {
   if (file.size === 0) return null;
-  if (await verifyFileSignature(file, 'pdf')) return 'pdf';
-  if (await verifyFileSignature(file, 'image')) return 'image';
-  if (await verifyFileSignature(file, 'docx')) return 'docx';
-  return null;
+  const res = await validateFileSecurity(file, ['pdf', 'image', 'docx', 'pptx', 'xlsx', 'csv']);
+  return res.valid ? (res.kind ?? null) : null;
 }

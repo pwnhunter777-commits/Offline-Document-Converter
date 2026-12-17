@@ -1,36 +1,20 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {CheckCircle2, Download, Eye, Loader2, X} from 'lucide-react';
+import {CheckCircle2, Download, Eye, FolderPlus, Loader2, X} from 'lucide-react';
 import {useAccessibleDialog} from '../../hooks/useAccessibleDialog';
-import type {TranslationDictionary} from '../../i18n/translations';
 import {mergePdfFiles} from '../../services/converters/mergePdf';
 import {isPdfEncryptedError} from '../../services/pdfEngine';
-import type {HistoryStatus, ToolId} from '../../types';
 import {downloadBlob, formatBytes, generateId, stripExtension} from '../../utils/format';
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
 import {PdfPasswordPrompt} from '../PdfPasswordPrompt';
 import {PdfThumbnailGrid} from '../PdfThumbnailGrid';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 export const MergePdfTool: React.FC<ToolProps> = ({
   t,
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
@@ -39,11 +23,20 @@ export const MergePdfTool: React.FC<ToolProps> = ({
   const [encryptedError, setEncryptedError] = useState(false);
 
   const previewModalRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
   useAccessibleDialog(previewFile !== null, () => setPreviewFile(null), previewModalRef);
 
   useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     if (initialFiles.length > 0) {
+      abortRef.current?.abort();
       setItems(initialFiles.map((file) => ({id: generateId(), file})));
+      setResult(null);
       setEncryptedError(false);
     }
   }, [initialFiles]);
@@ -71,12 +64,18 @@ export const MergePdfTool: React.FC<ToolProps> = ({
     setResult(null);
     setEncryptedError(false);
 
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+
     const files = items.map((i) => i.file);
     const totalInputSize = files.reduce((sum, f) => sum + f.size, 0);
 
     try {
-      const res = await mergePdfFiles(files, (curr, total) =>
-        setProgress(Math.round((curr / total) * 100))
+      const res = await mergePdfFiles(
+        files,
+        (curr, total) => setProgress(Math.round((curr / total) * 100)),
+        controller.signal
       );
       setResult(res);
 
@@ -92,6 +91,10 @@ export const MergePdfTool: React.FC<ToolProps> = ({
 
       onNotify('success', t.readyToDownload, `${outputName} (${res.totalPages} pages)`);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onNotify('info', t.processingCancelled);
+        return;
+      }
       const msg = isPdfEncryptedError(err)
         ? t.passwordProtectedTitle
         : err instanceof Error
@@ -114,6 +117,7 @@ export const MergePdfTool: React.FC<ToolProps> = ({
         note: msg,
       });
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setProgress(null);
     }
   };
@@ -132,12 +136,14 @@ export const MergePdfTool: React.FC<ToolProps> = ({
           setEncryptedError(false);
         }}
         onRemoveFile={(id) => {
+          abortRef.current?.abort();
           setItems((prev) => prev.filter((i) => i.id !== id));
           setResult(null);
           setEncryptedError(false);
         }}
         onMoveFile={handleMove}
         onClearAll={() => {
+          abortRef.current?.abort();
           setItems([]);
           setResult(null);
           setEncryptedError(false);
@@ -145,7 +151,10 @@ export const MergePdfTool: React.FC<ToolProps> = ({
         supportedLabel="PDF"
         reorderHint={t.mergeOrderHint}
         onValidationError={(msg) => onNotify('error', msg)}
+        onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
+        onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="merge-pdf"
       />
 
       {items.length > 0 && (
@@ -176,7 +185,7 @@ export const MergePdfTool: React.FC<ToolProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={items.length < 2 || progress !== null}
+              disabled={items.length < 2 || progress !== null || encryptedError}
               onClick={handleMerge}
               className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 transition-colors cursor-pointer"
             >
@@ -185,16 +194,32 @@ export const MergePdfTool: React.FC<ToolProps> = ({
             </button>
 
             {result && (
-              <button
-                type="button"
-                onClick={() => downloadBlob(result.blob, outputName)}
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {t.downloadResult} ({formatBytes(result.blob.size)})
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!downloadBlob(result.blob, outputName)) {
+                      onNotify('error', t.downloadFailedError);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {t.downloadResult} ({formatBytes(result.blob.size)})
+                  </span>
+                </button>
+                {onSaveToVault && (
+                  <button
+                    type="button"
+                    onClick={() => void onSaveToVault(result.blob, outputName, 'pdf', 'merge-pdf')}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>{t.vaultSaveToVault}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 

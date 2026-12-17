@@ -2,7 +2,7 @@ import React, {useRef} from 'react';
 import {ArrowRight, X} from 'lucide-react';
 import {useAccessibleDialog} from '../hooks/useAccessibleDialog';
 import type {TranslationDictionary} from '../i18n/translations';
-import type {ToolId} from '../types';
+import {getCompatibleToolsForKind, type ToolId} from '../types';
 import {formatBytes} from '../utils/format';
 import {ToolIcon} from './ToolIcon';
 
@@ -35,26 +35,33 @@ export const QuickFileModal: React.FC<QuickFileModalProps> = ({
   const allPdfs = files.every(
     (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
   );
-  const isDocx = ext === 'docx';
 
   let candidateTools: ToolId[] = [];
   if (allImages) {
-    candidateTools = ['image-to-pdf'];
-  } else if (isDocx && files.length === 1) {
-    candidateTools = ['word-to-pdf'];
-  } else if (allPdfs && files.length > 1) {
-    candidateTools = ['merge-pdf'];
-  } else if (allPdfs && files.length === 1) {
-    candidateTools = [
-      'pdf-to-word',
-      'pdf-to-image',
-      'compress-pdf',
-      'split-pdf',
-      'rotate-pdf',
-      'remove-pages',
-      'extract-pages',
-    ];
+    candidateTools = getCompatibleToolsForKind('image', files.length);
+  } else if (ext === 'docx' && files.length === 1) {
+    candidateTools = getCompatibleToolsForKind('docx', 1);
+  } else if (ext === 'pptx' && files.length === 1) {
+    candidateTools = getCompatibleToolsForKind('pptx', 1);
+  } else if (ext === 'xlsx' && files.length === 1) {
+    candidateTools = getCompatibleToolsForKind('xlsx', 1);
+  } else if (ext === 'csv' && files.length === 1) {
+    candidateTools = getCompatibleToolsForKind('csv', 1);
+  } else if (allPdfs) {
+    candidateTools = getCompatibleToolsForKind('pdf', files.length);
   }
+
+  const getExtKind = (f: File) => {
+    const e = f.name.split('.').pop()?.toLowerCase() ?? '';
+    if (['jpg', 'jpeg', 'png', 'webp'].includes(e)) return 'image';
+    if (e === 'pdf' || f.type === 'application/pdf') return 'pdf';
+    if (['docx', 'pptx', 'xlsx', 'csv'].includes(e)) return e;
+    return 'unknown';
+  };
+  const fileKinds = files.map(getExtKind);
+  const allRecognized = fileKinds.every((k) => k !== 'unknown');
+  const isMixedBatch =
+    files.length > 1 && allRecognized && (new Set(fileKinds).size > 1 || candidateTools.length === 0);
 
   return (
     <div
@@ -68,7 +75,7 @@ export const QuickFileModal: React.FC<QuickFileModalProps> = ({
         ref={panelRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl outline-none"
+        className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl outline-none"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -78,7 +85,7 @@ export const QuickFileModal: React.FC<QuickFileModalProps> = ({
             >
               {t.quickSelectTitle}
             </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
               {files.length === 1
                 ? `${first.name} (${formatBytes(first.size)})`
                 : `${files.length} files selected`}
@@ -96,7 +103,7 @@ export const QuickFileModal: React.FC<QuickFileModalProps> = ({
 
         {candidateTools.length === 0 ? (
           <div className="mt-5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 p-4 text-sm text-rose-800 dark:text-rose-200">
-            {t.invalidFileError}
+            {isMixedBatch ? t.quickSelectMixedError : t.invalidFileError}
           </div>
         ) : (
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto">

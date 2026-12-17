@@ -1,6 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {CheckCircle2, Download, Loader2, RotateCcw} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import {Download, FolderPlus, Loader2, RotateCcw} from 'lucide-react';
 import {
   convertImagesToPdf,
   type ImageFitOption,
@@ -8,31 +7,16 @@ import {
   type OrientationOption,
   type PageSizeOption,
 } from '../../services/converters/imageToPdf';
-import type {HistoryStatus, ToolId} from '../../types';
 import {downloadBlob, formatBytes, generateId, stripExtension} from '../../utils/format';
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 export const ImageToPdfTool: React.FC<ToolProps> = ({
   t,
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [pageSize, setPageSize] = useState<PageSizeOption>('a4');
@@ -167,6 +151,7 @@ export const ImageToPdfTool: React.FC<ToolProps> = ({
         onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
         onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="image-to-pdf"
       />
 
       {items.length > 0 && (
@@ -262,16 +247,32 @@ export const ImageToPdfTool: React.FC<ToolProps> = ({
             </button>
 
             {resultBlob && (
-              <button
-                type="button"
-                onClick={() => downloadBlob(resultBlob, outputName)}
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {t.downloadResult} ({formatBytes(resultBlob.size)})
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!downloadBlob(resultBlob, outputName)) {
+                      onNotify('error', t.downloadFailedError);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {t.downloadResult} ({formatBytes(resultBlob.size)})
+                  </span>
+                </button>
+                {onSaveToVault && (
+                  <button
+                    type="button"
+                    onClick={() => void onSaveToVault(resultBlob, outputName, 'pdf', 'image-to-pdf')}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>{t.vaultSaveToVault}</span>
+                  </button>
+                )}
+              </>
             )}
 
             {resultBlob && (
@@ -285,13 +286,6 @@ export const ImageToPdfTool: React.FC<ToolProps> = ({
               </button>
             )}
           </div>
-
-          {resultBlob && (
-            <div className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{t.readyToDownload}</span>
-            </div>
-          )}
         </div>
       )}
     </div>

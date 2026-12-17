@@ -232,7 +232,13 @@ describe('file signature verification & encryption detection', () => {
       'photo.webp',
       {type: 'image/webp'}
     );
-    const docx = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14])], 'doc.docx', {
+    const docxZip = new JSZip();
+    docxZip.file('word/document.xml', '<w:document/>');
+    const docxBytes = await docxZip.generateAsync({type: 'uint8array'});
+    const docx = new File([docxBytes as unknown as BlobPart], 'doc.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+    const fakePkStub = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14])], 'stub.docx', {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
     const empty = new File([], 'empty.pdf', {type: 'application/pdf'});
@@ -241,6 +247,7 @@ describe('file signature verification & encryption detection', () => {
     expect(await detectValidFileKind(jpg)).toBe('image');
     expect(await detectValidFileKind(webp)).toBe('image');
     expect(await detectValidFileKind(docx)).toBe('docx');
+    expect(await detectValidFileKind(fakePkStub)).toBeNull();
     expect(await detectValidFileKind(empty)).toBeNull();
   });
 

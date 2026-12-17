@@ -1,6 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Archive, Download, Loader2} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import {Archive, Download, FolderPlus, Loader2} from 'lucide-react';
 import {
   bundleImagesAsZip,
   convertPdfPagesToImages,
@@ -8,7 +7,6 @@ import {
   type RenderedPdfImage,
 } from '../../services/converters/pdfToImage';
 import {PdfPasswordError} from '../../services/pdfEngine';
-import type {HistoryStatus, ToolId} from '../../types';
 import {
   downloadBlob,
   formatBytes,
@@ -19,6 +17,7 @@ import {
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
 import {PdfPasswordPrompt} from '../PdfPasswordPrompt';
 import {PdfThumbnailGrid} from '../PdfThumbnailGrid';
+import type {ToolProps} from './toolProps';
 
 const BlobCanvasPreview: React.FC<{blob: Blob; ariaLabel: string; className?: string}> = ({
   blob,
@@ -53,33 +52,23 @@ const BlobCanvasPreview: React.FC<{blob: Blob; ariaLabel: string; className?: st
     void draw();
     return () => {
       active = false;
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     };
   }, [blob]);
 
   return <canvas ref={canvasRef} aria-label={ariaLabel} role="img" className={className} />;
 };
 
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
-
 export const PdfToImageTool: React.FC<ToolProps> = ({
   t,
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [totalPages, setTotalPages] = useState(0);
@@ -219,8 +208,14 @@ export const PdfToImageTool: React.FC<ToolProps> = ({
 
   const handleDownloadZip = async () => {
     if (!activeFile || images.length === 0) return;
-    const zipBlob = await bundleImagesAsZip(images);
-    downloadBlob(zipBlob, `${stripExtension(activeFile.name)}_images.zip`);
+    try {
+      const zipBlob = await bundleImagesAsZip(images);
+      if (!downloadBlob(zipBlob, `${stripExtension(activeFile.name)}_images.zip`)) {
+        onNotify('error', t.downloadFailedError);
+      }
+    } catch {
+      onNotify('error', t.downloadFailedError);
+    }
   };
 
   return (
@@ -258,6 +253,7 @@ export const PdfToImageTool: React.FC<ToolProps> = ({
         confirmLargeFileBytes={100 * 1024 * 1024}
         uploadProgress={progress}
         onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="pdf-to-image"
       />
 
       {activeFile && (
@@ -446,14 +442,33 @@ export const PdfToImageTool: React.FC<ToolProps> = ({
                         {img.width}×{img.height} · {formatBytes(img.blob.size)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => downloadBlob(img.blob, img.fileName)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 shrink-0 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{t.imgDownloadSingle}</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onSaveToVault && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onSaveToVault(img.blob, img.fileName, 'image', 'pdf-to-image')
+                          }
+                          aria-label={t.vaultSaveToVault}
+                          title={t.vaultSaveToVault}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                        >
+                          <FolderPlus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!downloadBlob(img.blob, img.fileName)) {
+                            onNotify('error', t.downloadFailedError);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 shrink-0 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{t.imgDownloadSingle}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}

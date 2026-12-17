@@ -9,6 +9,30 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'production-csp-meta',
+        transformIndexHtml(html, ctx) {
+          // Only inject strict CSP on production build so dev server React refresh preamble continues working
+          if (!ctx.bundle) return html;
+          const csp = [
+            "default-src 'self'",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "font-src 'self' data:",
+            "worker-src 'self' blob:",
+            "connect-src 'self' data: blob:",
+            "media-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+          ].join('; ');
+          return html.replace(
+            '<meta charset="UTF-8" />',
+            `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`
+          );
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
@@ -17,13 +41,14 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'theme-init.js',
         ],
         manifest: {
           id: '/',
-          name: 'Offline Document Converter',
-          short_name: 'DocConvert',
+          name: 'Offline Document Studio',
+          short_name: 'DocStudio',
           description:
-            'Convert, edit, merge, and organize PDF, Word, and image documents locally in your browser without uploading files.',
+            'All-in-one offline document studio to convert, edit, sign, OCR, compare, and manage PDF, Office, and image files locally in your browser.',
           theme_color: '#2563eb',
           background_color: '#f8fafc',
           display: 'standalone',
@@ -52,7 +77,7 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mjs,wasm,pfb,ttf}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mjs,wasm,pfb,ttf,gz}'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,

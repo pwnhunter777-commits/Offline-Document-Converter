@@ -1,35 +1,19 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AlertTriangle, CheckCircle2, Download, Info, Loader2} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import {AlertTriangle, CheckCircle2, Download, FolderPlus, Info, Loader2} from 'lucide-react';
 import {convertPdfToWord, type PdfToWordResult} from '../../services/converters/pdfToWord';
 import {PdfPasswordError} from '../../services/pdfEngine';
-import type {HistoryStatus, ToolId} from '../../types';
 import {downloadBlob, formatBytes, generateId, stripExtension} from '../../utils/format';
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
 import {PdfPasswordPrompt} from '../PdfPasswordPrompt';
 import {PdfThumbnailGrid} from '../PdfThumbnailGrid';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 export const PdfToWordTool: React.FC<ToolProps> = ({
   t,
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
@@ -42,6 +26,7 @@ export const PdfToWordTool: React.FC<ToolProps> = ({
   useEffect(() => {
     if (initialFiles.length > 0) {
       setItems([{id: generateId(), file: initialFiles[0]}]);
+      setResult(null);
       setPdfPassword(undefined);
       setNeedsPassword(false);
       setIncorrectPassword(false);
@@ -159,6 +144,7 @@ export const PdfToWordTool: React.FC<ToolProps> = ({
         onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
         onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="pdf-to-word"
       />
 
       {activeFile && (
@@ -198,16 +184,32 @@ export const PdfToWordTool: React.FC<ToolProps> = ({
             </button>
 
             {result && (
-              <button
-                type="button"
-                onClick={() => downloadBlob(result.blob, outputName)}
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {t.downloadResult} ({formatBytes(result.blob.size)})
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!downloadBlob(result.blob, outputName)) {
+                      onNotify('error', t.downloadFailedError);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {t.downloadResult} ({formatBytes(result.blob.size)})
+                  </span>
+                </button>
+                {onSaveToVault && (
+                  <button
+                    type="button"
+                    onClick={() => void onSaveToVault(result.blob, outputName, 'docx', 'pdf-to-word')}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>{t.vaultSaveToVault}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 

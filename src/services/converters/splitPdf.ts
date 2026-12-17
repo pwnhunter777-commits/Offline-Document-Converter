@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import {PDFDocument} from 'pdf-lib';
 import {stripExtension} from '../../utils/format';
+import {yieldToMainThread} from '../pdfEngine';
 
 export interface SplitOutputItem {
   fileName: string;
@@ -12,14 +13,18 @@ export interface SplitOutputItem {
 export async function splitPdfByGroups(
   file: File,
   groups: number[][],
-  onProgress?: (current: number, total: number) => void
+  onProgress?: (current: number, total: number) => void,
+  signal?: AbortSignal
 ): Promise<SplitOutputItem[]> {
+  if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
   const bytes = await file.arrayBuffer();
+  if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
   const srcPdf = await PDFDocument.load(bytes, {ignoreEncryption: false});
   const baseName = stripExtension(file.name);
   const outputs: SplitOutputItem[] = [];
 
   for (let i = 0; i < groups.length; i++) {
+    if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
     const group = groups[i];
     const outPdf = await PDFDocument.create();
     const zeroBased = group.map((p) => p - 1);
@@ -40,6 +45,7 @@ export async function splitPdfByGroups(
       blob: new Blob([outBytes as unknown as BlobPart], {type: 'application/pdf'}),
     });
     onProgress?.(i + 1, groups.length);
+    await yieldToMainThread();
   }
 
   return outputs;

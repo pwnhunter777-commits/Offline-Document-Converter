@@ -1,13 +1,11 @@
-import React, {useEffect, useState} from 'react';
-import {Archive, Download, Loader2} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import React, {useEffect, useRef, useState} from 'react';
+import {Archive, Download, FolderPlus, Loader2} from 'lucide-react';
 import {
   bundleSplitOutputsAsZip,
   splitPdfByGroups,
   type SplitOutputItem,
 } from '../../services/converters/splitPdf';
 import {isPdfEncryptedError} from '../../services/pdfEngine';
-import type {HistoryStatus, ToolId} from '../../types';
 import {
   downloadBlob,
   formatBytes,
@@ -19,22 +17,7 @@ import {
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
 import {PdfPasswordPrompt} from '../PdfPasswordPrompt';
 import {PdfThumbnailGrid} from '../PdfThumbnailGrid';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 type SplitMode = 'ranges' | 'individual' | 'selected';
 
@@ -43,6 +26,7 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [totalPages, setTotalPages] = useState(0);
@@ -53,9 +37,17 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
   const [encryptedError, setEncryptedError] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [outputs, setOutputs] = useState<SplitOutputItem[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (initialFiles.length > 0) {
+      abortRef.current?.abort();
       setItems([{id: generateId(), file: initialFiles[0]}]);
       setSelectedPages([]);
       setSelectedRangeText('');
@@ -127,9 +119,16 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
     setProgress(5);
     setOutputs([]);
 
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+
     try {
-      const res = await splitPdfByGroups(activeFile, groups, (curr, total) =>
-        setProgress(Math.round((curr / total) * 100))
+      const res = await splitPdfByGroups(
+        activeFile,
+        groups,
+        (curr, total) => setProgress(Math.round((curr / total) * 100)),
+        controller.signal
       );
       setOutputs(res);
 
@@ -146,6 +145,10 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
 
       onNotify('success', t.readyToDownload, `${res.length} PDF`);
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onNotify('info', t.processingCancelled);
+        return;
+      }
       if (isPdfEncryptedError(err)) {
         setEncryptedError(true);
         onNotify('error', t.passwordProtectedTitle, t.passwordProtectedLibBody);
@@ -174,14 +177,21 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
         });
       }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setProgress(null);
     }
   };
 
   const handleDownloadZip = async () => {
     if (!activeFile || outputs.length === 0) return;
-    const zipBlob = await bundleSplitOutputsAsZip(outputs);
-    downloadBlob(zipBlob, `${stripExtension(activeFile.name)}_split.zip`);
+    try {
+      const zipBlob = await bundleSplitOutputsAsZip(outputs);
+      if (!downloadBlob(zipBlob, `${stripExtension(activeFile.name)}_split.zip`)) {
+        onNotify('error', t.downloadFailedError);
+      }
+    } catch {
+      onNotify('error', t.downloadFailedError);
+    }
   };
 
   return (
@@ -193,6 +203,7 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
         multiple={false}
         files={items}
         onFilesAdded={(files) => {
+          abortRef.current?.abort();
           setItems([{id: generateId(), file: files[0]}]);
           setOutputs([]);
           setSelectedPages([]);
@@ -202,6 +213,7 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
           setRangesInput('');
         }}
         onRemoveFile={() => {
+          abortRef.current?.abort();
           setItems([]);
           setOutputs([]);
           setSelectedPages([]);
@@ -214,6 +226,8 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
         onValidationError={(msg) => onNotify('error', msg)}
         onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
+        onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="split-pdf"
       />
 
       {activeFile && (
@@ -367,14 +381,33 @@ export const SplitPdfTool: React.FC<ToolProps> = ({
                             {t.pageNumber} {item.pagesLabel} · {formatBytes(item.blob.size)}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => downloadBlob(item.blob, item.fileName)}
-                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>{t.downloadResult}</span>
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {onSaveToVault && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onSaveToVault(item.blob, item.fileName, 'pdf', 'split-pdf')
+                              }
+                              aria-label={t.vaultSaveToVault}
+                              title={t.vaultSaveToVault}
+                              className="inline-flex items-center justify-center min-h-[38px] min-w-[38px] rounded-lg border border-slate-200 dark:border-slate-700 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                            >
+                              <FolderPlus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!downloadBlob(item.blob, item.fileName)) {
+                                onNotify('error', t.downloadFailedError);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{t.downloadResult}</span>
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -1,32 +1,15 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AlertTriangle, CheckCircle2, Download, Loader2} from 'lucide-react';
-import type {TranslationDictionary} from '../../i18n/translations';
+import {AlertTriangle, CheckCircle2, Download, FolderPlus, Loader2} from 'lucide-react';
 import {
   compressPdfFile,
   type CompressionLevel,
   type CompressPdfResult,
 } from '../../services/converters/compressPdf';
 import {isPdfEncryptedError, PdfPasswordError} from '../../services/pdfEngine';
-import type {HistoryStatus, ToolId} from '../../types';
 import {downloadBlob, formatBytes, generateId, stripExtension} from '../../utils/format';
 import {FileUploadZone, type UploadedFileItem} from '../FileUploadZone';
 import {PdfPasswordPrompt} from '../PdfPasswordPrompt';
-
-interface ToolProps {
-  t: TranslationDictionary;
-  initialFiles?: File[];
-  onRecordHistory: (entry: {
-    fileName: string;
-    outputFileName: string;
-    toolId: ToolId;
-    conversionType: string;
-    inputSize: number;
-    outputSize: number;
-    status: HistoryStatus;
-    note?: string;
-  }) => Promise<void>;
-  onNotify: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
-}
+import type {ToolProps} from './toolProps';
 
 const HUNDRED_MB = 100 * 1024 * 1024;
 
@@ -35,6 +18,7 @@ export const CompressPdfTool: React.FC<ToolProps> = ({
   initialFiles = [],
   onRecordHistory,
   onNotify,
+  onSaveToVault,
 }) => {
   const [items, setItems] = useState<UploadedFileItem[]>([]);
   const [level, setLevel] = useState<CompressionLevel>('lossless');
@@ -178,6 +162,7 @@ export const CompressPdfTool: React.FC<ToolProps> = ({
         confirmLargeFileBytes={HUNDRED_MB}
         uploadProgress={progress}
         onCancelProcessing={() => abortRef.current?.abort()}
+        toolId="compress-pdf"
       />
 
       {activeFile && (
@@ -247,7 +232,7 @@ export const CompressPdfTool: React.FC<ToolProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={progress !== null}
+              disabled={progress !== null || passwordPromptMode === 'unsupported'}
               onClick={() => void runCompress()}
               className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
             >
@@ -256,16 +241,32 @@ export const CompressPdfTool: React.FC<ToolProps> = ({
             </button>
 
             {result && result.reduced && (
-              <button
-                type="button"
-                onClick={() => downloadBlob(result.blob, outputName)}
-                className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {t.downloadResult} ({formatBytes(result.compressedSize)})
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!downloadBlob(result.blob, outputName)) {
+                      onNotify('error', t.downloadFailedError);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {t.downloadResult} ({formatBytes(result.compressedSize)})
+                  </span>
+                </button>
+                {onSaveToVault && (
+                  <button
+                    type="button"
+                    onClick={() => void onSaveToVault(result.blob, outputName, 'pdf', 'compress-pdf')}
+                    className="inline-flex items-center justify-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    <FolderPlus className="w-4 h-4" />
+                    <span>{t.vaultSaveToVault}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -309,7 +310,11 @@ export const CompressPdfTool: React.FC<ToolProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => downloadBlob(result.blob, outputName)}
+                    onClick={() => {
+                      if (!downloadBlob(result.blob, outputName)) {
+                        onNotify('error', t.downloadFailedError);
+                      }
+                    }}
                     className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-950/60 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />

@@ -23,12 +23,26 @@ export class PdfPasswordError extends Error {
   }
 }
 
+export class PdfEncryptedUnsupportedError extends Error {
+  constructor() {
+    super('This PDF is encrypted and cannot be modified offline in browser memory.');
+    this.name = 'PdfEncryptedUnsupportedError';
+  }
+}
+
 export function isPdfEncryptedError(err: unknown): boolean {
-  if (err instanceof EncryptedPDFError || err instanceof PdfPasswordError) return true;
+  if (
+    err instanceof EncryptedPDFError ||
+    err instanceof PdfPasswordError ||
+    err instanceof PdfEncryptedUnsupportedError
+  ) {
+    return true;
+  }
   if (err instanceof Error) {
     return (
       err.name === 'EncryptedPDFError' ||
       err.name === 'PasswordException' ||
+      err.name === 'PdfEncryptedUnsupportedError' ||
       /encrypted|password/i.test(err.message)
     );
   }

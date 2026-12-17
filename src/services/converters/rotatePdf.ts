@@ -5,9 +5,12 @@ export type RotationAngle = 90 | 180 | 270;
 export async function rotatePdfPages(
   file: File,
   angle: RotationAngle,
-  targetPageNumbers: number[] | 'all'
+  targetPageNumbers: number[] | 'all',
+  signal?: AbortSignal
 ): Promise<Blob> {
+  if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
   const bytes = await file.arrayBuffer();
+  if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
   const pdfDoc = await PDFDocument.load(bytes, {ignoreEncryption: false});
   const pages = pdfDoc.getPages();
 
@@ -21,6 +24,7 @@ export async function rotatePdfPages(
     }
   });
 
+  if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
   const outBytes = await pdfDoc.save();
   return new Blob([outBytes as unknown as BlobPart], {type: 'application/pdf'});
 }

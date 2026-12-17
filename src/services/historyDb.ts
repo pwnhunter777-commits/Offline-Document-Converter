@@ -1,8 +1,16 @@
 import type {HistoryRecord} from '../types';
+import {decryptPayload, encryptPayload, isEncryptedEnvelope} from './cryptoStore';
+import {getSecurityPolicy} from './security';
 
 const DB_NAME = 'offline-doc-converter-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'history';
+
+interface StoredHistoryRow {
+  id: string;
+  timestamp: number;
+  payload?: unknown;
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -26,10 +34,19 @@ function openDb(): Promise<IDBDatabase> {
 export async function addHistoryRecord(record: HistoryRecord): Promise<void> {
   try {
     const db = await openDb();
+    const policy = getSecurityPolicy();
+    const storedRow: StoredHistoryRow | HistoryRecord = policy.encryptLocalRecords
+      ? {
+          id: record.id,
+          timestamp: record.timestamp,
+          payload: await encryptPayload(record),
+        }
+      : record;
+
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      store.put(record);
+      store.put(storedRow);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -42,15 +59,27 @@ export async function addHistoryRecord(record: HistoryRecord): Promise<void> {
 export async function getHistoryRecords(): Promise<HistoryRecord[]> {
   try {
     const db = await openDb();
-    const records = await new Promise<HistoryRecord[]>((resolve, reject) => {
+    const rawRows = await new Promise<Array<StoredHistoryRow | HistoryRecord>>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
-      req.onsuccess = () => resolve((req.result as HistoryRecord[]) ?? []);
+      req.onsuccess = () => resolve((req.result as Array<StoredHistoryRow | HistoryRecord>) ?? []);
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return records.sort((a, b) => b.timestamp - a.timestamp);
+
+    const out: HistoryRecord[] = [];
+    for (const row of rawRows) {
+      if ('payload' in row && row.payload !== undefined) {
+        const decoded = isEncryptedEnvelope(row.payload)
+          ? await decryptPayload<HistoryRecord>(row.payload)
+          : (row.payload as HistoryRecord);
+        if (decoded) out.push(decoded);
+      } else if ('toolId' in row && 'fileName' in row) {
+        out.push(row as HistoryRecord);
+      }
+    }
+    return out.sort((a, b) => b.timestamp - a.timestamp);
   } catch {
     return [];
   }
