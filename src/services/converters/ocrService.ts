@@ -1,12 +1,15 @@
 import {Document, Packer, Paragraph, TextRun} from 'docx';
 import {jsPDF} from 'jspdf';
+import JSZip from 'jszip';
 import {createWorker, OEM} from 'tesseract.js';
+import {stripExtension} from '../../utils/format';
 import {
   destroyPdfDocument,
   loadPdfDocument,
   renderPdfPageToCanvas,
   yieldToMainThread,
 } from '../pdfEngine';
+import {convertTxtToPdf} from './textHtmlConverters';
 
 export type OcrLanguage = 'eng' | 'tam' | 'eng+tam';
 
@@ -19,6 +22,15 @@ export interface OcrResult {
   pdfBlob: Blob;
 }
 
+export interface BatchOcrItemResult {
+  fileName: string;
+  result: OcrResult;
+}
+
+/**
+ * Legacy synchronous ASCII-safe PDF builder (kept for compatibility).
+ * Prefer buildUnicodeTextPdf for Tamil + English output.
+ */
 export function buildTextPdf(text: string): Blob {
   const pdf = new jsPDF({unit: 'mm', format: 'a4', orientation: 'portrait', compress: true});
   const margin = 15;
@@ -47,6 +59,14 @@ export function buildTextPdf(text: string): Blob {
     }
   }
   return pdf.output('blob');
+}
+
+export async function buildUnicodeTextPdf(text: string): Promise<Blob> {
+  return convertTxtToPdf(text || '(No text detected)', {
+    pageSize: 'a4',
+    fontSize: 11,
+    marginMm: 15,
+  });
 }
 
 export async function buildTextDocx(text: string): Promise<Blob> {
@@ -112,14 +132,13 @@ export async function runOfflineOcr(
           confidence,
           txtBlob: new Blob([text], {type: 'text/plain;charset=utf-8'}),
           docxBlob: await buildTextDocx(text),
-          pdfBlob: buildTextPdf(text || '(No text detected)'),
+          pdfBlob: await buildUnicodeTextPdf(text || '(No text detected)'),
         };
       } finally {
         URL.revokeObjectURL(url);
       }
     }
 
-    // PDF OCR: render each page at 1.8x to canvas and recognize locally
     const buffer = await file.arrayBuffer();
     const pdfDoc = await loadPdfDocument(buffer, password);
     const total = pdfDoc.numPages;
@@ -153,7 +172,7 @@ export async function runOfflineOcr(
       confidence: Math.round(confSum / Math.max(1, total)),
       txtBlob: new Blob([combined], {type: 'text/plain;charset=utf-8'}),
       docxBlob: await buildTextDocx(combined),
-      pdfBlob: buildTextPdf(combined || '(No text detected)'),
+      pdfBlob: await buildUnicodeTextPdf(combined || '(No text detected)'),
     };
   } catch (err) {
     if (signal?.aborted) {
@@ -164,4 +183,46 @@ export async function runOfflineOcr(
     signal?.removeEventListener('abort', abortListener);
     await worker.terminate().catch(() => undefined);
   }
+}
+
+export async function runBatchOfflineOcr(
+  files: File[],
+  language: OcrLanguage,
+  onProgress?: (fileIndex: number, totalFiles: number, statusText?: string) => void,
+  signal?: AbortSignal
+): Promise<{
+  items: BatchOcrItemResult[];
+  combined: OcrResult;
+  zipBlob: Blob;
+}> {
+  const items: BatchOcrItemResult[] = [];
+  const zip = new JSZip();
+  const combinedParts: string[] = [];
+  let confSum = 0;
+  let totalPages = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    if (signal?.aborted) throw new DOMException('Operation cancelled', 'AbortError');
+    const file = files[i];
+    onProgress?.(i + 1, files.length, file.name);
+    const res = await runOfflineOcr(file, language, undefined, undefined, signal);
+    items.push({fileName: file.name, result: res});
+    combinedParts.push(`=== ${file.name} ===\n${res.text}`);
+    confSum += res.confidence;
+    totalPages += res.pageCount;
+    zip.file(`${stripExtension(file.name)}_ocr.txt`, await res.txtBlob.arrayBuffer());
+  }
+
+  const combinedText = combinedParts.join('\n\n').trim();
+  const combined: OcrResult = {
+    text: combinedText,
+    pageCount: totalPages,
+    confidence: Math.round(confSum / Math.max(1, items.length)),
+    txtBlob: new Blob([combinedText], {type: 'text/plain;charset=utf-8'}),
+    docxBlob: await buildTextDocx(combinedText),
+    pdfBlob: await buildUnicodeTextPdf(combinedText || '(No text detected)'),
+  };
+  const zipBlob = await zip.generateAsync({type: 'blob', mimeType: 'application/zip'});
+
+  return {items, combined, zipBlob};
 }

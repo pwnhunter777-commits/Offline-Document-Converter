@@ -1,6 +1,7 @@
-import React, {useEffect, useRef, useState} from 'react';
-import {Download, GitCompare, Loader2, UploadCloud} from 'lucide-react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {Download, FileCode2, GitCompare, Loader2, UploadCloud} from 'lucide-react';
 import {
+  buildCompareHtmlReport,
   comparePdfDocuments,
   type PdfCompareReport,
 } from '../../services/converters/pdfCompare';
@@ -20,6 +21,8 @@ export const PdfCompareTool: React.FC<ToolProps> = ({
   const [fileB, setFileB] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [report, setReport] = useState<PdfCompareReport | null>(null);
+  const [pageFilter, setPageFilter] = useState<'all' | 'changed'>('all');
+  const [viewMode, setViewMode] = useState<'diff' | 'side-by-side'>('side-by-side');
   const inputARef = useRef<HTMLInputElement>(null);
   const inputBRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -33,6 +36,11 @@ export const PdfCompareTool: React.FC<ToolProps> = ({
   useEffect(() => {
     return () => abortRef.current?.abort();
   }, []);
+
+  const visiblePages = useMemo(() => {
+    if (!report) return [];
+    return pageFilter === 'changed' ? report.pages.filter((p) => p.changed) : report.pages;
+  }, [report, pageFilter]);
 
   const pickPdf = async (fileList: FileList | null, slot: 'A' | 'B') => {
     if (!fileList || fileList.length === 0) return;
@@ -85,7 +93,7 @@ export const PdfCompareTool: React.FC<ToolProps> = ({
         toolId: 'pdf-compare',
         conversionType: t.tools['pdf-compare'].name,
         inputSize: fileA.size + fileB.size,
-        outputSize: JSON.stringify(res).length,
+        outputSize: JSON.stringify(res.pages.map((p) => p.addedLines.length)).length,
         status: 'success',
         note: `${res.overallSimilarityPercent}% similarity`,
       });
@@ -103,23 +111,38 @@ export const PdfCompareTool: React.FC<ToolProps> = ({
     }
   };
 
-  const exportReport = () => {
+  const exportJsonReport = () => {
     if (!report) return;
     const lite = {
       ...report,
       pages: report.pages.map((p) => ({
         pageNumber: p.pageNumber,
+        changed: p.changed,
         similarityPercent: p.similarityPercent,
         addedLines: p.addedLines,
         removedLines: p.removedLines,
         unchangedCount: p.unchangedCount,
       })),
     };
-    const ok = downloadBlob(
-      new Blob([JSON.stringify(lite, null, 2)], {type: 'application/json'}),
-      'pdf_comparison_report.json'
-    );
-    if (!ok) {
+    if (
+      !downloadBlob(
+        new Blob([JSON.stringify(lite, null, 2)], {type: 'application/json'}),
+        'pdf_comparison_report.json'
+      )
+    ) {
+      onNotify('error', t.downloadFailedError);
+    }
+  };
+
+  const exportHtmlReport = () => {
+    if (!report) return;
+    const html = buildCompareHtmlReport(report);
+    if (
+      !downloadBlob(
+        new Blob([html], {type: 'text/html;charset=utf-8'}),
+        'pdf_comparison_report.html'
+      )
+    ) {
       onNotify('error', t.downloadFailedError);
     }
   };
@@ -185,14 +208,24 @@ export const PdfCompareTool: React.FC<ToolProps> = ({
         )}
 
         {report && (
-          <button
-            type="button"
-            onClick={exportReport}
-            className="inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>Export JSON Report</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={exportJsonReport}
+              className="inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={exportHtmlReport}
+              className="inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <FileCode2 className="w-4 h-4 text-blue-600" />
+              <span>Export HTML</span>
+            </button>
+          </>
         )}
       </div>
 
@@ -205,73 +238,147 @@ export const PdfCompareTool: React.FC<ToolProps> = ({
                 {report.overallSimilarityPercent}%
               </p>
             </div>
-            <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-              {report.fileAName} ({report.pagesA}p) vs {report.fileBName} ({report.pagesB}p)
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPageFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
+                    pageFilter === 'all' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {t.compareAllPages} ({report.pages.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPageFilter('changed')}
+                  className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
+                    pageFilter === 'changed' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {t.compareChangedOnly} ({report.pages.filter((p) => p.changed).length})
+                </button>
+              </div>
+              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('side-by-side')}
+                  className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
+                    viewMode === 'side-by-side' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {t.compareSideBySide}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('diff')}
+                  className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
+                    viewMode === 'diff' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {t.compareDiffOnly}
+                </button>
+              </div>
             </div>
           </div>
 
-          {report.pages.map((page) => (
-            <div
-              key={page.pageNumber}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 grid grid-cols-1 lg:grid-cols-12 gap-5"
-            >
-              <div className="lg:col-span-5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.pageNumber} {page.pageNumber}
-                  </span>
+          {visiblePages.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+              {t.compareNoChangedPages}
+            </div>
+          ) : (
+            visiblePages.map((page) => (
+              <div
+                key={page.pageNumber}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.pageNumber} {page.pageNumber}
+                    </span>
+                    <span
+                      className={`text-xs font-medium ${
+                        page.changed ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {page.changed ? t.compareChangedLabel : t.compareIdenticalLabel}
+                    </span>
+                  </div>
                   <span className="text-xs font-mono tabular-nums text-blue-600 dark:text-blue-400">
                     {page.similarityPercent}% match
                   </span>
                 </div>
-                {page.diffDataUrl ? (
-                  <img
-                    src={page.diffDataUrl}
-                    alt={`Page ${page.pageNumber} visual diff`}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white"
-                  />
+
+                {viewMode === 'side-by-side' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {[
+                      {label: report.fileAName, url: page.pageADataUrl},
+                      {label: report.fileBName, url: page.pageBDataUrl},
+                      {label: t.compareDiffOnly, url: page.diffDataUrl},
+                    ].map((pane) => (
+                      <div key={pane.label} className="space-y-1">
+                        <p className="text-[11px] font-medium text-slate-500 truncate">{pane.label}</p>
+                        {pane.url ? (
+                          <img
+                            src={pane.url}
+                            alt={pane.label}
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white"
+                          />
+                        ) : (
+                          <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 text-xs text-slate-400 text-center">
+                            —
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 ) : (
-                  <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                    Page missing in one document
-                  </div>
+                  page.diffDataUrl && (
+                    <img
+                      src={page.diffDataUrl}
+                      alt={`Page ${page.pageNumber} visual diff`}
+                      className="max-w-lg rounded-xl border border-slate-200 dark:border-slate-700 bg-white"
+                    />
+                  )
                 )}
-              </div>
 
-              <div className="lg:col-span-7 space-y-3 text-xs">
-                <div className="flex flex-wrap gap-4 font-mono tabular-nums">
-                  <span className="text-emerald-600 dark:text-emerald-400">
-                    +{page.addedLines.length} {t.compareAddedLabel}
-                  </span>
-                  <span className="text-rose-600 dark:text-rose-400">
-                    -{page.removedLines.length} {t.compareRemovedLabel}
-                  </span>
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {page.unchangedCount} {t.compareUnchangedLabel}
-                  </span>
+                <div className="space-y-2 text-xs">
+                  <div className="flex flex-wrap gap-4 font-mono tabular-nums">
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      +{page.addedLines.length} {t.compareAddedLabel}
+                    </span>
+                    <span className="text-rose-600 dark:text-rose-400">
+                      -{page.removedLines.length} {t.compareRemovedLabel}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      {page.unchangedCount} {t.compareUnchangedLabel}
+                    </span>
+                  </div>
+
+                  {page.addedLines.length > 0 && (
+                    <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 p-3 space-y-1 max-h-40 overflow-y-auto">
+                      {page.addedLines.slice(0, 20).map((line, i) => (
+                        <p key={i} className="font-mono text-emerald-900 dark:text-emerald-200">
+                          + {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {page.removedLines.length > 0 && (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 p-3 space-y-1 max-h-40 overflow-y-auto">
+                      {page.removedLines.slice(0, 20).map((line, i) => (
+                        <p key={i} className="font-mono text-rose-900 dark:text-rose-200">
+                          - {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
-
-                {page.addedLines.length > 0 && (
-                  <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 p-3 space-y-1 max-h-40 overflow-y-auto">
-                    {page.addedLines.slice(0, 20).map((line, i) => (
-                      <p key={i} className="font-mono text-emerald-900 dark:text-emerald-200">
-                        + {line}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {page.removedLines.length > 0 && (
-                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 p-3 space-y-1 max-h-40 overflow-y-auto">
-                    {page.removedLines.slice(0, 20).map((line, i) => (
-                      <p key={i} className="font-mono text-rose-900 dark:text-rose-200">
-                        - {line}
-                      </p>
-                    ))}
-                  </div>
-                )}
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       )}
     </div>

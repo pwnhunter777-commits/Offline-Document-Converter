@@ -12,7 +12,11 @@ import {type CategoryFilter, ToolGrid} from './components/ToolGrid';
 import {ToolWorkspace} from './components/tools/ToolWorkspace';
 import {useOnlineStatus} from './hooks/useOnlineStatus';
 import {TRANSLATIONS} from './i18n/translations';
-import {isWebCryptoSupported} from './services/cryptoStore';
+import {
+  EncryptionUnavailableError,
+  isVaultPasswordEnabled,
+  lockVaultSession,
+} from './services/cryptoStore';
 import {listVaultDocuments, saveDocumentToVault} from './services/documentVaultDb';
 import {
   addHistoryRecord,
@@ -117,12 +121,12 @@ export default function App() {
   >(new Map());
   const isOnline = useOnlineStatus();
   const t = TRANSLATIONS[language];
-  const cryptoActive = isWebCryptoSupported() && policy.encryptLocalRecords;
 
   const refreshStudioMetrics = useCallback(async () => {
     try {
       const [docs, events] = await Promise.all([listVaultDocuments(), getSecurityEvents()]);
-      setVaultCount(docs.filter((d) => d.deletedAt === null).length);
+      const activeDocs = docs.filter((d) => d.deletedAt === null);
+      setVaultCount(activeDocs.length);
       setSecurityEventCount(events.length);
     } catch {
       // Non-fatal if IndexedDB is unavailable
@@ -202,6 +206,27 @@ export default function App() {
     }, 60_000);
     return () => clearInterval(interval);
   }, [policy.autoCleanupMinutes]);
+
+  // Inactivity auto-lock for password-protected vaults
+  useEffect(() => {
+    const minutes = Math.max(1, Math.min(60, policy.autoLockMinutes || 5));
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const resetTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void isVaultPasswordEnabled().then((enabled) => {
+          if (enabled) lockVaultSession();
+        });
+      }, minutes * 60_000);
+    };
+    const events: (keyof WindowEventMap)[] = ['mousemove', 'keydown', 'pointerdown', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, {passive: true}));
+    resetTimer();
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [policy.autoLockMinutes]);
 
   // Final cleanup on app unmount
   useEffect(() => {
@@ -293,11 +318,15 @@ export default function App() {
         });
         await refreshStudioMetrics();
         notify('success', t.vaultSavedSuccess, fileName);
-      } catch {
-        notify('error', t.historyActionFailed);
+      } catch (err) {
+        if (err instanceof EncryptionUnavailableError) {
+          notify('error', t.vaultEncryptionError);
+        } else {
+          notify('error', t.vaultSaveFailed);
+        }
       }
     },
-    [notify, refreshStudioMetrics, t.historyActionFailed, t.vaultSavedSuccess]
+    [notify, refreshStudioMetrics, t.vaultEncryptionError, t.vaultSaveFailed, t.vaultSavedSuccess]
   );
 
   const handleDeleteHistory = async (id: string) => {
@@ -370,7 +399,7 @@ export default function App() {
       selected.map((f) =>
         validateFileSecurity(
           f,
-          ['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'image'],
+          ['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'image', 'html', 'txt'],
           currentPolicy
         )
       )
@@ -467,12 +496,11 @@ export default function App() {
             <>
               <HeroSection
                 t={t}
-                vaultCount={vaultCount}
-                historyCount={history.length}
-                cryptoActive={cryptoActive}
                 onExploreTools={handleExploreTools}
                 onSelectFiles={() => heroFileInputRef.current?.click()}
+                onDropFiles={(files) => void handleHeroFileSelection(files)}
                 onOpenDocuments={() => navigateRoute('documents')}
+                onSelectTool={(id) => openTool(id, [])}
               />
               <ToolGrid
                 t={t}
@@ -521,6 +549,7 @@ export default function App() {
               onDeleteRecord={(id) => void handleDeleteHistory(id)}
               onClearAll={() => void handleClearHistory()}
               onOpenTools={() => navigateRoute('dashboard')}
+              onNotify={notify}
             />
           )}
 
@@ -561,7 +590,7 @@ export default function App() {
         ref={heroFileInputRef}
         type="file"
         multiple
-        accept=".pdf,.docx,.pptx,.xlsx,.csv,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,image/jpeg,image/png,image/webp"
+        accept=".pdf,.docx,.pptx,.xlsx,.csv,.html,.htm,.txt,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/html,text/plain,image/jpeg,image/png,image/webp"
         className="hidden"
         onChange={(e) => {
           void handleHeroFileSelection(e.target.files);

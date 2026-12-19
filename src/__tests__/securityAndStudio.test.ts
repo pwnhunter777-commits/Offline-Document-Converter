@@ -280,12 +280,14 @@ describe('security hardening & validation suite', () => {
       maxZipExpandedMb: 1,
       stripMetadataOnExport: false,
       autoCleanupMinutes: 999,
+      autoLockMinutes: 999,
       encryptLocalRecords: true,
     });
     expect(saved.maxFileSizeMb).toBe(500);
     expect(saved.maxBatchTotalSizeMb).toBe(20);
     expect(saved.maxBatchFiles).toBe(2);
     expect(saved.autoCleanupMinutes).toBe(240);
+    expect(saved.autoLockMinutes).toBe(60);
     resetSecurityPolicy();
 
     revokeAllTrackedObjectUrls();
@@ -432,8 +434,8 @@ describe('new Studio converter services & i18n coverage', () => {
     expect(qrPdf.size).toBeGreaterThan(300);
   });
 
-  it('maintains complete EN/TA dictionary parity and compatible tool routing for all 21 tools', () => {
-    expect(TOOL_DEFINITIONS).toHaveLength(21);
+  it('maintains complete EN/TA dictionary parity and compatible tool routing for all 29 tools', () => {
+    expect(TOOL_DEFINITIONS).toHaveLength(29);
     const enKeys = Object.keys(TRANSLATIONS.en).sort();
     const taKeys = Object.keys(TRANSLATIONS.ta).sort();
     expect(taKeys).toEqual(enKeys);
@@ -442,6 +444,12 @@ describe('new Studio converter services & i18n coverage', () => {
     );
     expect(getCompatibleToolsForKind('xlsx', 1)).toEqual(['excel-to-pdf']);
     expect(getCompatibleToolsForKind('pptx', 1)).toEqual(['pptx-to-pdf']);
-    expect(getCompatibleToolsForKind('pdf', 2)).toEqual(['merge-pdf', 'pdf-compare']);
+    expect(getCompatibleToolsForKind('pdf', 2)).toEqual([
+      'merge-pdf',
+      'pdf-compare',
+      'compress-pdf',
+      'ocr-tool',
+      'batch-convert',
+    ]);
   });
 });

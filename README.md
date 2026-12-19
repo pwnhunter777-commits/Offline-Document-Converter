@@ -66,18 +66,20 @@ A privacy-first, 100% browser-based Progressive Web App (PWA) for converting, ed
 
 ## Local Development
 
+Uses **Bun** as the single package manager (`bun.lock`).
+
 ```bash
-npm install
-npm run dev
+bun install --frozen-lockfile
+bun run dev
 ```
 
 ### Scripts
 
-- `npm run dev` — Start local development server on port `3000`
-- `npm run lint` — Run TypeScript type checking (`tsc --noEmit`)
-- `npm test` — Run unit and component tests (`vitest run`)
-- `npm run build` — Build production bundle and PWA Service Worker into `dist/`
-- `npm run preview` — Preview the production build locally
+- `bun run dev` — Start local development server on port `3000`
+- `bun run lint` — Run TypeScript type checking (`tsc --noEmit`)
+- `bun run test` — Run unit and component tests (`vitest run`)
+- `bun run build` — Build production bundle and PWA Service Worker into `dist/`
+- `bun run preview` — Preview the production build locally
 
 ## Browser Support
 

@@ -2,7 +2,9 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import JSZip from 'jszip';
 import {
   Check,
+  ChevronRight,
   Clock,
+  Copy,
   Download,
   Edit3,
   File as FileIcon,
@@ -10,17 +12,28 @@ import {
   FolderOpen,
   FolderPlus,
   HardDrive,
+  LayoutGrid,
+  List,
   Lock,
   RotateCcw,
   Search,
   Star,
   Trash2,
+  Unlock,
   UploadCloud,
   X,
 } from 'lucide-react';
 import type {TranslationDictionary} from '../i18n/translations';
 import {
+  EncryptionUnavailableError,
+  isVaultPasswordEnabled,
+  isVaultPasswordLocked,
+  lockVaultSession,
+  unlockVaultWithPassword,
+} from '../services/cryptoStore';
+import {
   bulkSetVaultFavorite,
+  copyVaultDocument,
   createVaultFolder,
   deleteVaultFolder,
   emptyRecycleBin,
@@ -38,6 +51,7 @@ import {
   toggleVaultFavorite,
   type VaultStorageSummary,
 } from '../services/documentVaultDb';
+import {destroyPdfDocument, loadPdfDocument, renderPdfPageToDataUrl} from '../services/pdfEngine';
 import {getSecurityPolicy, validateFileSecurity, type ValidatedFileKind} from '../services/security';
 import {logSecurityEvent} from '../services/securityLog';
 import {
@@ -63,7 +77,59 @@ interface DocumentsViewProps {
 type VaultSection = 'all' | 'favorites' | 'recent' | 'trash';
 type SortKey = 'updated' | 'name' | 'size';
 
-const ALL_ALLOWED_KINDS: ValidatedFileKind[] = ['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'image'];
+const ALL_ALLOWED_KINDS: ValidatedFileKind[] = [
+  'pdf',
+  'docx',
+  'pptx',
+  'xlsx',
+  'csv',
+  'image',
+  'html',
+  'txt',
+];
+
+async function generateQuickThumbnail(file: File, kind: ValidatedFileKind): Promise<string | null> {
+  try {
+    if (kind === 'image') {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('thumb decode failed'));
+          el.src = url;
+        });
+        const maxSide = 160;
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        canvas.width = 0;
+        canvas.height = 0;
+        return dataUrl;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    if (kind === 'pdf') {
+      const buf = await file.arrayBuffer();
+      const doc = await loadPdfDocument(buf);
+      try {
+        const res = await renderPdfPageToDataUrl(doc, 1, 0.25, 'image/jpeg', 0.7);
+        return res.dataUrl;
+      } finally {
+        await destroyPdfDocument(doc);
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 export const DocumentsView: React.FC<DocumentsViewProps> = ({
   t,
@@ -88,6 +154,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const [section, setSection] = useState<VaultSection>('all');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortKey>('updated');
+  const [typeFilter, setTypeFilter] = useState<'all' | ValidatedFileKind>('all');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [newFolderName, setNewFolderName] = useState('');
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
@@ -97,8 +165,20 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const [openToolDocId, setOpenToolDocId] = useState<string | null>(null);
   const [confirmEmptyBin, setConfirmEmptyBin] = useState(false);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [unlockPw, setUnlockPw] = useState('');
+  const [unlockError, setUnlockError] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void (async () => {
+      const enabled = await isVaultPasswordEnabled();
+      setLockEnabled(enabled);
+      setLocked(enabled && isVaultPasswordLocked());
+    })();
+  }, []);
 
   const refreshVault = useCallback(async () => {
     setLoading(true);
@@ -123,11 +203,42 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     void refreshVault();
   }, [refreshVault]);
 
+  useEffect(() => {
+    if (!openToolDocId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenToolDocId(null);
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-vault-tool-menu]')) {
+        setOpenToolDocId(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, [openToolDocId]);
+
   const folderNameMap = useMemo(() => {
     const map = new Map<string, string>();
     folders.forEach((f) => map.set(f.id, f.name));
     return map;
   }, [folders]);
+
+  const breadcrumbs = useMemo(() => {
+    const trail: VaultFolder[] = [];
+    let current = activeFolderId ? folders.find((f) => f.id === activeFolderId) ?? null : null;
+    let safety = 0;
+    while (current && safety < 20) {
+      trail.unshift(current);
+      current = current.parentId ? folders.find((f) => f.id === current!.parentId) ?? null : null;
+      safety++;
+    }
+    return trail;
+  }, [folders, activeFolderId]);
 
   const filteredDocs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -140,6 +251,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         if (section === 'recent' && d.lastOpenedAt === null) return false;
         if (activeFolderId !== null && d.folderId !== activeFolderId) return false;
       }
+      if (typeFilter !== 'all' && d.kind !== typeFilter) return false;
       if (!q) return true;
       return d.name.toLowerCase().includes(q) || d.kind.toLowerCase().includes(q);
     });
@@ -153,7 +265,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       return b.updatedAt - a.updatedAt;
     });
     return list;
-  }, [docs, section, activeFolderId, searchQuery, sortBy]);
+  }, [docs, section, activeFolderId, searchQuery, sortBy, typeFilter]);
 
   const handleUploadFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -186,14 +298,20 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       }
 
       try {
+        const thumb = await generateQuickThumbnail(file, check.kind);
         await saveDocumentToVault(file, {
           name: file.name,
           kind: check.kind,
           folderId: activeFolderId,
+          thumbnailDataUrl: thumb,
         });
         savedCount++;
-      } catch {
-        onNotify('error', `${file.name}: Could not save to vault.`);
+      } catch (err) {
+        if (err instanceof EncryptionUnavailableError) {
+          onNotify('error', `${file.name}: ${t.vaultEncryptionError}`);
+        } else {
+          onNotify('error', `${file.name}: ${t.vaultSaveFailed}`);
+        }
       }
     }
 
@@ -207,14 +325,28 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     e.preventDefault();
     const clean = newFolderName.trim();
     if (!clean) return;
-    await createVaultFolder(clean);
-    setNewFolderName('');
-    await refreshVault();
+    try {
+      await createVaultFolder(clean, activeFolderId);
+      setNewFolderName('');
+      await refreshVault();
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof EncryptionUnavailableError ? t.vaultEncryptionError : t.vaultSaveFailed
+      );
+    }
   };
 
   const handleSaveRenameFolder = async (id: string) => {
-    if (editingFolderName.trim()) {
-      await renameVaultFolder(id, editingFolderName.trim());
+    try {
+      if (editingFolderName.trim()) {
+        await renameVaultFolder(id, editingFolderName.trim());
+      }
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof EncryptionUnavailableError ? t.vaultEncryptionError : t.vaultSaveFailed
+      );
     }
     setEditingFolderId(null);
     await refreshVault();
@@ -319,6 +451,60 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   const selectedArray = Array.from(selectedIds);
 
+  const handleUnlockVault = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUnlockError(false);
+    const ok = await unlockVaultWithPassword(unlockPw);
+    if (!ok) {
+      setUnlockError(true);
+      return;
+    }
+    setUnlockPw('');
+    setLocked(false);
+    await refreshVault();
+  };
+
+  if (locked) {
+    return (
+      <section className="max-w-md mx-auto px-4 py-16">
+        <form
+          onSubmit={(e) => void handleUnlockVault(e)}
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 space-y-5 text-center"
+        >
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+              {t.vaultLockedTitle}
+            </h1>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.vaultLockedDesc}</p>
+          </div>
+          <input
+            type="password"
+            value={unlockPw}
+            onChange={(e) => setUnlockPw(e.target.value)}
+            placeholder={t.vaultPasswordPlaceholder}
+            autoFocus
+            className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+          />
+          {unlockError && (
+            <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+              {t.passwordIncorrectError}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer"
+          >
+            <Unlock className="w-4 h-4" />
+            <span>{t.vaultUnlockBtn}</span>
+          </button>
+        </form>
+      </section>
+    );
+  }
+
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -330,11 +516,24 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {lockEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                lockVaultSession();
+                setLocked(true);
+              }}
+              className="inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <Lock className="w-4 h-4 text-blue-600" />
+              <span>{t.vaultLockNowBtn}</span>
+            </button>
+          )}
           <input
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".pdf,.docx,.pptx,.xlsx,.csv,.jpg,.jpeg,.png,.webp"
+            accept=".pdf,.docx,.pptx,.xlsx,.csv,.jpg,.jpeg,.png,.webp,.html,.htm,.txt"
             className="hidden"
             onChange={(e) => {
               void handleUploadFiles(e.target.files);
@@ -593,17 +792,85 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               />
             </div>
 
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortKey)}
-              aria-label="Sort documents"
-              className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100"
-            >
-              <option value="updated">{t.historyColDate}</option>
-              <option value="name">{t.historyColFile}</option>
-              <option value="size">{t.historyColSize}</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as 'all' | ValidatedFileKind)}
+                aria-label="Filter by file type"
+                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100"
+              >
+                <option value="all">{t.vaultFilterAllTypes}</option>
+                <option value="pdf">PDF</option>
+                <option value="image">Image</option>
+                <option value="docx">DOCX</option>
+                <option value="xlsx">XLSX</option>
+                <option value="pptx">PPTX</option>
+                <option value="csv">CSV</option>
+                <option value="html">HTML</option>
+                <option value="txt">TXT</option>
+              </select>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                aria-label={t.vaultSortLabel}
+                className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100"
+              >
+                <option value="updated">{t.historyColDate}</option>
+                <option value="name">{t.historyColFile}</option>
+                <option value="size">{t.historyColSize}</option>
+              </select>
+
+              <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  aria-label="List view"
+                  className={`p-2 rounded-lg cursor-pointer ${
+                    viewMode === 'list' ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-xs' : 'text-slate-400'
+                  }`}
+                >
+                  <List className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  aria-label="Grid view"
+                  className={`p-2 rounded-lg cursor-pointer ${
+                    viewMode === 'grid' ? 'bg-white dark:bg-slate-900 text-blue-600 shadow-xs' : 'text-slate-400'
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           </div>
+
+          {breadcrumbs.length > 0 && section !== 'trash' && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 px-1">
+              <button
+                type="button"
+                onClick={() => setActiveFolderId(null)}
+                className="hover:text-blue-600 cursor-pointer"
+              >
+                {t.vaultRootFolder}
+              </button>
+              {breadcrumbs.map((b) => (
+                <React.Fragment key={b.id}>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                  <button
+                    type="button"
+                    onClick={() => setActiveFolderId(b.id)}
+                    className={`hover:text-blue-600 cursor-pointer ${
+                      b.id === activeFolderId ? 'font-semibold text-slate-900 dark:text-white' : ''
+                    }`}
+                  >
+                    {b.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
 
           {/* Bulk Action Bar */}
           {selectedIds.size > 0 && (
@@ -736,7 +1003,13 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                 )}
               </div>
 
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <div
+                className={
+                  viewMode === 'grid'
+                    ? 'p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
+                    : 'divide-y divide-slate-100 dark:divide-slate-800'
+                }
+              >
                 {filteredDocs.map((doc) => {
                   const compatibleTools = getCompatibleToolsForKind(doc.kind, 1);
                   const folderName = doc.folderId ? folderNameMap.get(doc.folderId) : null;
@@ -745,9 +1018,15 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                   return (
                     <div
                       key={doc.id}
-                      className={`px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                        isSelected ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
-                      }`}
+                      className={
+                        viewMode === 'grid'
+                          ? `rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 flex flex-col gap-3 transition-colors ${
+                              isSelected ? 'bg-blue-50/40 dark:bg-blue-950/20 border-blue-400' : 'bg-white dark:bg-slate-900'
+                            }`
+                          : `px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                              isSelected ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                            }`
+                      }
                     >
                       <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                         <input
@@ -758,9 +1037,23 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                           className="mt-1 sm:mt-0 w-4 h-4 rounded border-slate-300 text-blue-600 shrink-0"
                         />
 
-                        <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                          <FileIcon className="w-5 h-5" />
-                        </div>
+                        {doc.thumbnailDataUrl ? (
+                          <img
+                            src={doc.thumbnailDataUrl}
+                            alt={doc.name}
+                            className={`${
+                              viewMode === 'grid' ? 'w-14 h-14' : 'w-10 h-10'
+                            } rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-white`}
+                          />
+                        ) : (
+                          <div
+                            className={`${
+                              viewMode === 'grid' ? 'w-14 h-14' : 'w-10 h-10'
+                            } rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0`}
+                          >
+                            <FileIcon className="w-5 h-5" />
+                          </div>
+                        )}
 
                         <div className="min-w-0 flex-1">
                           {editingDocId === doc.id ? (
@@ -840,9 +1133,10 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                             </button>
 
                             {compatibleTools.length > 0 && (
-                              <div className="relative">
+                              <div className="relative" data-vault-tool-menu>
                                 <button
                                   type="button"
+                                  aria-expanded={openToolDocId === doc.id}
                                   onClick={() =>
                                     setOpenToolDocId(openToolDocId === doc.id ? null : doc.id)
                                   }
@@ -875,6 +1169,20 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                               className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               <Download className="w-4 h-4" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await copyVaultDocument(doc.id);
+                                onNotify('success', t.vaultCopySuccess);
+                                await refreshVault();
+                              }}
+                              aria-label={t.vaultDuplicate}
+                              title={t.vaultDuplicate}
+                              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Copy className="w-4 h-4" />
                             </button>
 
                             <button

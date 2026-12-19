@@ -44,6 +44,30 @@ const DocScannerTool = lazy(() =>
 const QrBarcodeTool = lazy(() =>
   import('./QrBarcodeTool').then((m) => ({default: m.QrBarcodeTool}))
 );
+const PdfEditorTool = lazy(() =>
+  import('./PdfEditorTool').then((m) => ({default: m.PdfEditorTool}))
+);
+const BgRemoveTool = lazy(() =>
+  import('./BgRemoveTool').then((m) => ({default: m.BgRemoveTool}))
+);
+const PdfToHtmlTool = lazy(() =>
+  import('./PdfToHtmlTool').then((m) => ({default: m.PdfToHtmlTool}))
+);
+const HtmlToPdfTool = lazy(() =>
+  import('./HtmlToPdfTool').then((m) => ({default: m.HtmlToPdfTool}))
+);
+const PdfToTxtTool = lazy(() =>
+  import('./PdfToTxtTool').then((m) => ({default: m.PdfToTxtTool}))
+);
+const TxtToPdfTool = lazy(() =>
+  import('./TxtToPdfTool').then((m) => ({default: m.TxtToPdfTool}))
+);
+const BatchConvertTool = lazy(() =>
+  import('./BatchConvertTool').then((m) => ({default: m.BatchConvertTool}))
+);
+const DocTemplatesTool = lazy(() =>
+  import('./DocTemplatesTool').then((m) => ({default: m.DocTemplatesTool}))
+);
 
 interface ToolWorkspaceProps {
   toolId: ToolId;
@@ -120,6 +144,22 @@ export const ToolWorkspace: React.FC<ToolWorkspaceProps> = ({
         return <DocScannerTool {...props} />;
       case 'qr-barcode':
         return <QrBarcodeTool {...props} />;
+      case 'pdf-editor':
+        return <PdfEditorTool {...props} />;
+      case 'bg-remove':
+        return <BgRemoveTool {...props} />;
+      case 'pdf-to-html':
+        return <PdfToHtmlTool {...props} />;
+      case 'html-to-pdf':
+        return <HtmlToPdfTool {...props} />;
+      case 'pdf-to-txt':
+        return <PdfToTxtTool {...props} />;
+      case 'txt-to-pdf':
+        return <TxtToPdfTool {...props} />;
+      case 'batch-convert':
+        return <BatchConvertTool {...props} />;
+      case 'doc-templates':
+        return <DocTemplatesTool {...props} />;
     }
   };
 

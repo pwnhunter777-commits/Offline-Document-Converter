@@ -18,6 +18,17 @@ import {buildXlsxFromSheets} from '../services/converters/pdfToExcel';
 import {removePdfPages} from '../services/converters/removePdfPages';
 import {rotatePdfPages} from '../services/converters/rotatePdf';
 import {splitPdfByGroups} from '../services/converters/splitPdf';
+import {HistoryView} from '../components/HistoryView';
+import {Sidebar} from '../components/Sidebar';
+import {EncryptionUnavailableError, encryptPayloadStrict} from '../services/cryptoStore';
+import {saveDocumentToVault} from '../services/documentVaultDb';
+import {
+  DEFAULT_SECURITY_POLICY,
+  inspectZipContainerSafety,
+  sanitizeFilename,
+  sanitizeHtmlStrict,
+  saveSecurityPolicy,
+} from '../services/security';
 import {downloadBlob} from '../utils/format';
 
 // Enable React 19 act() test environment flag
@@ -325,6 +336,171 @@ describe('UI component interaction & guard tests', () => {
       resetOfflineBtn?.click();
     });
     expect(view.container.textContent).toContain(TRANSLATIONS.en.settingsFullResetConfirm);
+    await view.unmount();
+  });
+});
+
+describe('strict encryption, ZIP traversal/bomb, Tamil filenames, and i18n parity', () => {
+  it('preserves Tamil Unicode filenames while stripping path traversal and reserved chars', () => {
+    expect(sanitizeFilename('../../தமிழ்_ஆவணம்?.pdf')).toBe('தமிழ்_ஆவணம்_.pdf');
+    expect(sanitizeFilename('..\\..\\evil<name>.docx')).toBe('evil_name_.docx');
+  });
+
+  it('rejects backslash traversal, drive-letter paths, and high compression ratio ZIP bombs', async () => {
+    const badSlashZip = new JSZip();
+    badSlashZip.file('..\\evil.txt', 'x');
+    badSlashZip.file('word/document.xml', '<w:document/>');
+    const badSlashBuf = await badSlashZip.generateAsync({type: 'arraybuffer'});
+    expect((await inspectZipContainerSafety(badSlashBuf, 'docx')).ok).toBe(false);
+
+    const badDriveZip = new JSZip();
+    badDriveZip.file('C:/windows/system32/cmd.exe', 'x');
+    badDriveZip.file('word/document.xml', '<w:document/>');
+    const badDriveBuf = await badDriveZip.generateAsync({type: 'arraybuffer'});
+    expect((await inspectZipContainerSafety(badDriveBuf, 'docx')).ok).toBe(false);
+
+    // Highly compressible 2 MB repeated text mimics a zip bomb ratio > 100x
+    const bombZip = new JSZip();
+    bombZip.file('word/document.xml', 'A'.repeat(2 * 1024 * 1024));
+    const bombBuf = await bombZip.generateAsync({
+      type: 'arraybuffer',
+      compression: 'DEFLATE',
+      compressionOptions: {level: 9},
+    });
+    const bombCheck = await inspectZipContainerSafety(bombBuf, 'docx');
+    expect(bombCheck.ok).toBe(false);
+    expect(bombCheck.reason).toBe('zip_bomb');
+  });
+
+  it('strips formaction and xlink:href attributes in strict HTML sanitizer', () => {
+    const res = sanitizeHtmlStrict(
+      '<p>Safe</p><a href="https://example.org" formaction="javascript:alert(1)" xlink:href="javascript:alert(2)">Link</a>'
+    );
+    expect(res.html).not.toContain('formaction');
+    expect(res.html).not.toContain('xlink:href');
+    expect(res.html).not.toContain('javascript:');
+  });
+
+  it('fails closed in encryptPayloadStrict and saveDocumentToVault when encryption is enabled without Web Crypto/IndexedDB', async () => {
+    saveSecurityPolicy({...DEFAULT_SECURITY_POLICY, encryptLocalRecords: true});
+    const originalIndexedDb = globalThis.indexedDB;
+    Object.defineProperty(globalThis, 'indexedDB', {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      await expect(encryptPayloadStrict({secret: 'sample'})).rejects.toBeInstanceOf(
+        EncryptionUnavailableError
+      );
+      const blob = new Blob(['%PDF-1.7'], {type: 'application/pdf'});
+      await expect(
+        saveDocumentToVault(blob, {name: 'secret.pdf', kind: 'pdf'})
+      ).rejects.toBeInstanceOf(EncryptionUnavailableError);
+    } finally {
+      Object.defineProperty(globalThis, 'indexedDB', {
+        value: originalIndexedDb,
+        configurable: true,
+      });
+    }
+  });
+
+  it('maintains identical top-level and tool key parity between English and Tamil translations', () => {
+    const enKeys = Object.keys(TRANSLATIONS.en).sort();
+    const taKeys = Object.keys(TRANSLATIONS.ta).sort();
+    expect(taKeys).toEqual(enKeys);
+
+    const enToolIds = Object.keys(TRANSLATIONS.en.tools).sort();
+    const taToolIds = Object.keys(TRANSLATIONS.ta.tools).sort();
+    expect(taToolIds).toEqual(enToolIds);
+  });
+
+  it('supports filtering and export failure notification in HistoryView', async () => {
+    const onNotify = vi.fn();
+    const onDeleteRecord = vi.fn();
+    const origCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const el = origCreateElement(tagName);
+      if (tagName === 'a') {
+        el.click = () => {
+          throw new Error('Blocked');
+        };
+      }
+      return el;
+    });
+
+    const view = renderInDom(
+      <HistoryView
+        t={TRANSLATIONS.en}
+        language="en"
+        records={[
+          {
+            id: 'h1',
+            timestamp: Date.now(),
+            fileName: 'tamil_doc.pdf',
+            outputFileName: 'தமிழ்_ஆவணம்.docx',
+            toolId: 'pdf-to-word',
+            conversionType: 'PDF to Word',
+            inputSize: 1024,
+            outputSize: 2048,
+            status: 'success',
+          },
+        ]}
+        onDeleteRecord={onDeleteRecord}
+        onClearAll={vi.fn()}
+        onOpenTools={vi.fn()}
+        onNotify={onNotify}
+      />
+    );
+
+    expect(view.container.textContent).toContain('தமிழ்_ஆவணம்.docx');
+    const exportBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes(TRANSLATIONS.en.historyExportJson)
+    );
+    expect(exportBtn).toBeDefined();
+    await act(async () => {
+      exportBtn?.click();
+    });
+    expect(onNotify).toHaveBeenCalledWith('error', TRANSLATIONS.en.downloadFailedError);
+
+    const deleteBtn = view.container.querySelector(
+      `button[aria-label="${TRANSLATIONS.en.historyDeleteRecord}"]`
+    ) as HTMLButtonElement | null;
+    expect(deleteBtn).not.toBeNull();
+    await act(async () => {
+      deleteBtn?.click();
+    });
+    expect(onDeleteRecord).toHaveBeenCalledWith('h1');
+    await view.unmount();
+  });
+
+  it('renders the official brand logo inside Sidebar and navigates cleanly', async () => {
+    const onNavigate = vi.fn();
+    const view = renderInDom(
+      <Sidebar
+        t={TRANSLATIONS.en}
+        activeView="dashboard"
+        activeCategory="all"
+        vaultCount={3}
+        historyCount={4}
+        securityEventCount={1}
+        mobileOpen={false}
+        onCloseMobile={vi.fn()}
+        onNavigate={onNavigate}
+        onSelectCategory={vi.fn()}
+      />
+    );
+
+    const logo = view.container.querySelector('img[src="/assets/aistudio/image_1eddb680.png"]');
+    expect(logo).not.toBeNull();
+
+    const docsBtn = Array.from(view.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes(TRANSLATIONS.en.navDocuments)
+    );
+    expect(docsBtn).toBeDefined();
+    await act(async () => {
+      docsBtn?.click();
+    });
+    expect(onNavigate).toHaveBeenCalledWith('documents');
     await view.unmount();
   });
 });

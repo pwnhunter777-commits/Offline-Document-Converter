@@ -99,6 +99,12 @@ export const Header: React.FC<HeaderProps> = ({
               <Menu className="w-4 h-4" />
             </button>
 
+            <img
+              src="/assets/aistudio/image_1eddb680.png"
+              alt={t.appName}
+              className="lg:hidden w-7 h-7 object-contain shrink-0"
+            />
+
             <span className="font-display font-bold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate max-w-[160px] sm:max-w-xs">
               {viewHeading}
             </span>

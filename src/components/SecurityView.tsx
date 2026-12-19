@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   CheckCircle2,
   Download,
@@ -8,10 +8,24 @@ import {
   ShieldCheck,
   Sliders,
   Trash2,
+  Unlock,
+  Upload,
 } from 'lucide-react';
 import type {TranslationDictionary} from '../i18n/translations';
-import {isWebCryptoSupported, shredDeviceKey} from '../services/cryptoStore';
-import {clearEntireVault} from '../services/documentVaultDb';
+import {
+  disableVaultPasswordLock,
+  enableVaultPasswordLock,
+  evaluatePasswordStrength,
+  isVaultPasswordEnabled,
+  isWebCryptoSupported,
+  lockVaultSession,
+  shredDeviceKey,
+} from '../services/cryptoStore';
+import {
+  clearEntireVault,
+  exportEncryptedVaultBackup,
+  importEncryptedVaultBackup,
+} from '../services/documentVaultDb';
 import {clearHistoryRecords} from '../services/historyDb';
 import {
   getTrackedObjectUrlCount,
@@ -53,11 +67,22 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
   const [trackedUrlCount, setTrackedUrlCount] = useState<number>(() => getTrackedObjectUrlCount());
   const [confirmShred, setConfirmShred] = useState(false);
 
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [vaultPw, setVaultPw] = useState('');
+  const [vaultPwBusy, setVaultPwBusy] = useState(false);
+
+  const [backupPw, setBackupPw] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+
   const webCryptoSupported = isWebCryptoSupported();
+  const vaultStrength = evaluatePasswordStrength(vaultPw);
+  const backupStrength = evaluatePasswordStrength(backupPw);
 
   const refreshEvents = useCallback(async () => {
-    const loaded = await getSecurityEvents();
+    const [loaded, enabled] = await Promise.all([getSecurityEvents(), isVaultPasswordEnabled()]);
     setEvents(loaded);
+    setLockEnabled(enabled);
     setTrackedUrlCount(getTrackedObjectUrlCount());
   }, []);
 
@@ -74,7 +99,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
       category: 'policy_updated',
       severity: 'info',
       rule: 'policy_saved',
-      detail: `maxMb=${saved.maxFileSizeMb},batch=${saved.maxBatchFiles}`,
+      detail: `maxMb=${saved.maxFileSizeMb},batch=${saved.maxBatchFiles},lockMin=${saved.autoLockMinutes}`,
     });
     onNotify('success', t.secPolicySaved);
     await refreshEvents();
@@ -91,6 +116,103 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
     });
     onNotify('info', t.secPolicySaved);
     await refreshEvents();
+  };
+
+  const handleEnableVaultLock = async () => {
+    if (vaultPw.length < 6) {
+      onNotify('warning', t.vaultPasswordTooShort);
+      return;
+    }
+    setVaultPwBusy(true);
+    try {
+      await enableVaultPasswordLock(vaultPw);
+      setVaultPw('');
+      setLockEnabled(true);
+      await logSecurityEvent({
+        category: 'policy_updated',
+        severity: 'info',
+        rule: 'vault_password_enabled',
+      });
+      onNotify('success', t.vaultLockEnabledToast);
+      await refreshEvents();
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : t.vaultEncryptionError);
+    } finally {
+      setVaultPwBusy(false);
+    }
+  };
+
+  const handleDisableVaultLock = async () => {
+    if (!vaultPw) {
+      onNotify('warning', t.vaultPasswordPlaceholder);
+      return;
+    }
+    setVaultPwBusy(true);
+    try {
+      const ok = await disableVaultPasswordLock(vaultPw);
+      if (!ok) {
+        onNotify('error', t.passwordIncorrectError);
+        return;
+      }
+      setVaultPw('');
+      setLockEnabled(false);
+      await logSecurityEvent({
+        category: 'policy_updated',
+        severity: 'warn',
+        rule: 'vault_password_disabled',
+      });
+      onNotify('info', t.vaultLockDisabledToast);
+      await refreshEvents();
+    } finally {
+      setVaultPwBusy(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    if (backupPw.length < 6) {
+      onNotify('warning', t.vaultPasswordTooShort);
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      const blob = await exportEncryptedVaultBackup(backupPw);
+      const name = `document_vault_backup_${new Date().toISOString().slice(0, 10)}.odcvault`;
+      if (!downloadBlob(blob, name)) {
+        onNotify('error', t.downloadFailedError);
+      } else {
+        onNotify('success', t.secBackupExportedToast, name);
+      }
+      await refreshEvents();
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : t.conversionFailed);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async (file: File | undefined) => {
+    if (!file) return;
+    if (backupPw.length < 6) {
+      onNotify('warning', t.vaultPasswordTooShort);
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      const res = await importEncryptedVaultBackup(file, backupPw);
+      await onVaultWiped();
+      await refreshEvents();
+      onNotify(
+        'success',
+        t.secBackupRestoredToast,
+        `${res.docsRestored} docs · ${res.foldersRestored} folders${
+          res.skippedIntegrity > 0 ? ` · ${res.skippedIntegrity} skipped` : ''
+        }`
+      );
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : t.corruptedFileError);
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   const handleCleanTempMemory = () => {
@@ -126,37 +248,49 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
     }
   };
 
+  const strengthColor = (level: string) =>
+    level === 'strong'
+      ? 'bg-emerald-500'
+      : level === 'good'
+        ? 'bg-blue-500'
+        : level === 'fair'
+          ? 'bg-amber-500'
+          : 'bg-rose-500';
+
   const safeguards = [
     {
-      label: 'File Magic-Byte, MIME, Extension & Zip-Bomb Container Guard',
-      status: 'Enforced on Upload & Vault Import',
+      label: 'File signature, MIME, extension & archive safety checks',
+      status: 'Active on upload and Vault import',
       active: true,
     },
     {
-      label: 'HTML Preview XSS Sanitization (DOMPurify 3.5.1 + Strict URI Allowlist)',
-      status: 'Active on Word, Excel & Slide Previews',
+      label: 'Preview content sanitization (strips scripts & unsafe URLs)',
+      status: 'Active on Word, Excel, Slide & HTML previews',
       active: true,
     },
     {
-      label: 'Local IndexedDB AES-GCM-256 Envelope Encryption',
+      label: 'Encrypted local storage (device key in browser keystore)',
       status:
         webCryptoSupported && policy.encryptLocalRecords
-          ? 'Non-Extractable Device Key Active'
+          ? 'Protected'
           : webCryptoSupported
-            ? 'Disabled by User Policy'
-            : 'Unavailable in Browser Context',
+            ? 'Turned off in settings'
+            : 'Unavailable in this browser',
       active: webCryptoSupported && policy.encryptLocalRecords,
     },
     {
-      label: 'Content Security Policy & Offline Asset Isolation',
-      status: import.meta.env.PROD
-        ? 'Production CSP Meta Enforced'
-        : 'Production Build Enforces CSP Meta',
+      label: 'Vault password lock (in-memory unlock key only)',
+      status: lockEnabled ? `Enabled (auto-lock ${policy.autoLockMinutes}m)` : 'Not configured',
+      active: lockEnabled,
+    },
+    {
+      label: 'Integrity verification & secure deletion',
+      status: 'SHA-256 checks on read/restore · overwrite before delete',
       active: true,
     },
     {
-      label: 'PDF Password Storage Policy',
-      status: 'In-Memory Unlock Only (Zero Persistence)',
+      label: 'PDF password storage policy',
+      status: 'Never saved to disk',
       active: true,
     },
   ];
@@ -181,6 +315,141 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
             {t.secCleanNowBtn} (<span className="font-mono tabular-nums">{trackedUrlCount}</span>)
           </span>
         </button>
+      </div>
+
+      {/* Vault Password Protection */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Lock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              {t.secVaultLockTitle}
+            </h2>
+          </div>
+          {lockEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                lockVaultSession();
+                onNotify('info', t.vaultLockedTitle);
+              }}
+              className="min-h-[36px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              {t.vaultLockNowBtn}
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t.secVaultLockDesc}</p>
+
+        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+          <div className="flex-1 w-full space-y-1.5">
+            <input
+              type="password"
+              value={vaultPw}
+              onChange={(e) => setVaultPw(e.target.value)}
+              placeholder={lockEnabled ? t.secCurrentPasswordPlaceholder : t.vaultPasswordPlaceholder}
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+            />
+            {vaultPw && (
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${strengthColor(vaultStrength.level)}`}
+                    style={{width: `${Math.max(15, (vaultStrength.score / 4) * 100)}%`}}
+                  />
+                </div>
+                <span className="text-[11px] font-medium capitalize text-slate-500">
+                  {vaultStrength.level}
+                </span>
+              </div>
+            )}
+          </div>
+          {!lockEnabled ? (
+            <button
+              type="button"
+              disabled={vaultPwBusy || !webCryptoSupported}
+              onClick={() => void handleEnableVaultLock()}
+              className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+            >
+              <Lock className="w-4 h-4" />
+              <span>{t.secEnableLockBtn}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={vaultPwBusy}
+              onClick={() => void handleDisableVaultLock()}
+              className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl border border-rose-200 dark:border-rose-900/70 text-rose-600 dark:text-rose-400 text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
+            >
+              <Unlock className="w-4 h-4" />
+              <span>{t.secDisableLockBtn}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Encrypted Backup & Restore */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+            {t.secBackupTitle}
+          </h2>
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t.secBackupDesc}</p>
+
+        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+          <div className="flex-1 w-full space-y-1.5">
+            <input
+              type="password"
+              value={backupPw}
+              onChange={(e) => setBackupPw(e.target.value)}
+              placeholder={t.secBackupPassphrasePlaceholder}
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white"
+            />
+            {backupPw && (
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${strengthColor(backupStrength.level)}`}
+                    style={{width: `${Math.max(15, (backupStrength.score / 4) * 100)}%`}}
+                  />
+                </div>
+                <span className="text-[11px] font-medium capitalize text-slate-500">
+                  {backupStrength.level}
+                </span>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={backupBusy || !webCryptoSupported}
+            onClick={() => void handleExportBackup()}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>{t.secExportBackupBtn}</span>
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".odcvault,application/json"
+            className="hidden"
+            onChange={(e) => {
+              void handleRestoreBackup(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            disabled={backupBusy || !webCryptoSupported}
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{t.secRestoreBackupBtn}</span>
+          </button>
+        </div>
       </div>
 
       {/* Verified Runtime Safeguards */}
@@ -225,7 +494,7 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
               {t.secMaxFileSizeLabel}
@@ -285,6 +554,22 @@ export const SecurityView: React.FC<SecurityViewProps> = ({
               value={policy.autoCleanupMinutes}
               onChange={(e) =>
                 setPolicy((p) => ({...p, autoCleanupMinutes: Number(e.target.value) || 5}))
+              }
+              className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+              {t.secAutoLockLabel}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={policy.autoLockMinutes}
+              onChange={(e) =>
+                setPolicy((p) => ({...p, autoLockMinutes: Number(e.target.value) || 5}))
               }
               className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
             />

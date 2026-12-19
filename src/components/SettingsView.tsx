@@ -2,7 +2,6 @@ import React, {useState} from 'react';
 import {
   Database,
   Globe,
-  Info,
   Monitor,
   Moon,
   ShieldCheck,
@@ -219,8 +218,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-start gap-3">
-          <Info className="w-5 h-5 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" />
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-start gap-3.5">
+          <img
+            src="/assets/aistudio/image_1eddb680.png"
+            alt={t.appName}
+            className="w-10 h-10 object-contain shrink-0 mt-0.5"
+          />
           <div>
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
               {t.settingsAboutTitle}

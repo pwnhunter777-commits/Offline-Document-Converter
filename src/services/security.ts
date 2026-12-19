@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import JSZip from 'jszip';
 
-export type ValidatedFileKind = 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'csv' | 'image';
+export type ValidatedFileKind = 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'csv' | 'image' | 'html' | 'txt';
 
 export interface SecurityPolicyConfig {
   maxFileSizeMb: number;
@@ -10,6 +10,7 @@ export interface SecurityPolicyConfig {
   maxZipExpandedMb: number;
   stripMetadataOnExport: boolean;
   autoCleanupMinutes: number;
+  autoLockMinutes: number;
   encryptLocalRecords: boolean;
 }
 
@@ -20,6 +21,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicyConfig = {
   maxZipExpandedMb: 150,
   stripMetadataOnExport: true,
   autoCleanupMinutes: 30,
+  autoLockMinutes: 5,
   encryptLocalRecords: true,
 };
 
@@ -55,6 +57,12 @@ export function getSecurityPolicy(): SecurityPolicyConfig {
         240,
         DEFAULT_SECURITY_POLICY.autoCleanupMinutes
       ),
+      autoLockMinutes: clampNum(
+        parsed.autoLockMinutes,
+        1,
+        60,
+        DEFAULT_SECURITY_POLICY.autoLockMinutes
+      ),
       encryptLocalRecords:
         typeof parsed.encryptLocalRecords === 'boolean'
           ? parsed.encryptLocalRecords
@@ -87,6 +95,12 @@ export function saveSecurityPolicy(policy: SecurityPolicyConfig): SecurityPolicy
       5,
       240,
       DEFAULT_SECURITY_POLICY.autoCleanupMinutes
+    ),
+    autoLockMinutes: clampNum(
+      policy.autoLockMinutes,
+      1,
+      60,
+      DEFAULT_SECURITY_POLICY.autoLockMinutes
     ),
     encryptLocalRecords: Boolean(policy.encryptLocalRecords),
   };
@@ -158,6 +172,8 @@ const EXPECTED_MIME_MAP: Record<ValidatedFileKind, string[]> = {
   ],
   csv: ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel'],
   image: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'],
+  html: ['text/html', 'application/xhtml+xml', 'text/plain'],
+  txt: ['text/plain', 'text/markdown'],
 };
 
 const EXPECTED_EXT_MAP: Record<ValidatedFileKind, string[]> = {
@@ -167,6 +183,8 @@ const EXPECTED_EXT_MAP: Record<ValidatedFileKind, string[]> = {
   xlsx: ['xlsx'],
   csv: ['csv'],
   image: ['jpg', 'jpeg', 'png', 'webp'],
+  html: ['html', 'htm'],
+  txt: ['txt'],
 };
 
 const OOXML_REQUIRED_ENTRY: Record<'docx' | 'pptx' | 'xlsx', string> = {
@@ -209,12 +227,23 @@ export async function inspectZipContainerSafety(
     let declaredUncompressed = 0;
     const maxBytes = maxExpandedMb * 1024 * 1024;
     for (const entry of entries) {
-      if (entry.name.includes('..') || entry.name.startsWith('/')) {
+      if (
+        entry.name.includes('\\') ||
+        entry.name.startsWith('/') ||
+        /^[a-zA-Z]:/.test(entry.name) ||
+        entry.name.split(/[/\\]/).includes('..')
+      ) {
         return {ok: false, reason: 'ooxml_structure_invalid'};
       }
-      const internal = entry as unknown as {_data?: {uncompressedSize?: number}};
+      const internal = entry as unknown as {
+        _data?: {compressedSize?: number; uncompressedSize?: number};
+      };
       const uSize = internal._data?.uncompressedSize;
+      const cSize = internal._data?.compressedSize;
       if (typeof uSize === 'number' && uSize > 0) {
+        if (typeof cSize === 'number' && cSize > 0 && uSize > 1024 * 1024 && uSize / cSize > 100) {
+          return {ok: false, reason: 'zip_bomb'};
+        }
         declaredUncompressed += uSize;
         if (declaredUncompressed > maxBytes) {
           return {ok: false, reason: 'zip_bomb'};
@@ -291,15 +320,15 @@ export async function validateFileSecurity(
       continue;
     }
 
-    if (kind === 'csv') {
-      // Ensure CSV isn't binary/executable (no null bytes, PE/ELF/PDF/ZIP magic)
+    if (kind === 'csv' || kind === 'txt' || kind === 'html') {
+      // Ensure text/HTML files aren't binary/executable (no null bytes, PE/ELF/ZIP magic)
       const isBinary =
         bytes.includes(0x00) ||
         (bytes[0] === 0x4d && bytes[1] === 0x5a) || // MZ executable
         (bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46) || // ELF
-        (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03); // ZIP masquerading as CSV
+        (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03); // ZIP masquerading as text
       if (!isBinary) {
-        return {valid: true, kind: 'csv'};
+        return {valid: true, kind};
       }
       continue;
     }
@@ -379,13 +408,22 @@ export function sanitizeHtmlStrict(rawHtml: string): {html: string; strippedDang
         'svg',
         'math',
       ],
-      FORBID_ATTR: ['style'],
+      FORBID_ATTR: ['style', 'formaction', 'xlink:href'],
       ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|data:image\/(?:png|jpeg|jpg|gif|webp);base64,|#)/i,
     });
     return {html, strippedDangerous};
   } finally {
     purifier.removeHook('afterSanitizeAttributes');
   }
+}
+
+export function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export async function sha256Hex(buffer: ArrayBuffer): Promise<string | null> {

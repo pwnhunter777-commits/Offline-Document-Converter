@@ -2,7 +2,8 @@ import React, {useEffect, useRef, useState} from 'react';
 import {CheckCircle2, Copy, Download, FolderPlus, Loader2} from 'lucide-react';
 import {
   buildTextDocx,
-  buildTextPdf,
+  buildUnicodeTextPdf,
+  runBatchOfflineOcr,
   runOfflineOcr,
   type OcrLanguage,
   type OcrResult,
@@ -25,6 +26,7 @@ export const OcrTool: React.FC<ToolProps> = ({
   const [progress, setProgress] = useState<number | null>(null);
   const [statusLabel, setStatusLabel] = useState('');
   const [result, setResult] = useState<OcrResult | null>(null);
+  const [batchZip, setBatchZip] = useState<Blob | null>(null);
   const [editedText, setEditedText] = useState('');
   const [pdfPassword, setPdfPassword] = useState<string | undefined>(undefined);
   const [passwordPromptMode, setPasswordPromptMode] = useState<'none' | 'unlock' | 'unsupported'>('none');
@@ -33,8 +35,9 @@ export const OcrTool: React.FC<ToolProps> = ({
 
   useEffect(() => {
     if (initialFiles.length > 0) {
-      setItems([{id: generateId(), file: initialFiles[0]}]);
+      setItems(initialFiles.map((file) => ({id: generateId(), file})));
       setResult(null);
+      setBatchZip(null);
       setEditedText('');
       setPdfPassword(undefined);
       setPasswordPromptMode('none');
@@ -46,10 +49,15 @@ export const OcrTool: React.FC<ToolProps> = ({
   }, []);
 
   const activeFile = items[0]?.file ?? null;
-  const baseName = activeFile ? `${stripExtension(activeFile.name)}_ocr` : 'ocr_output';
+  const isBatch = items.length > 1;
+  const baseName = isBatch
+    ? 'batch_ocr_output'
+    : activeFile
+      ? `${stripExtension(activeFile.name)}_ocr`
+      : 'ocr_output';
 
   const handleRunOcr = async (passwordOverride?: string) => {
-    if (!activeFile) {
+    if (items.length === 0) {
       onNotify('error', t.noFilesSelected);
       return;
     }
@@ -59,10 +67,38 @@ export const OcrTool: React.FC<ToolProps> = ({
     setProgress(5);
     setStatusLabel('');
     setResult(null);
+    setBatchZip(null);
 
     try {
+      if (isBatch) {
+        const batch = await runBatchOfflineOcr(
+          items.map((i) => i.file),
+          ocrLang,
+          (idx, total, name) => {
+            setProgress(Math.round((idx / Math.max(1, total)) * 98));
+            if (name) setStatusLabel(`${idx}/${total} · ${name}`);
+          },
+          controller.signal
+        );
+        setResult(batch.combined);
+        setBatchZip(batch.zipBlob);
+        setEditedText(batch.combined.text);
+        await onRecordHistory({
+          fileName: `${items.length} files`,
+          outputFileName: 'batch_ocr.zip',
+          toolId: 'ocr-tool',
+          conversionType: t.tools['ocr-tool'].name,
+          inputSize: items.reduce((s, i) => s + i.file.size, 0),
+          outputSize: batch.zipBlob.size,
+          status: 'success',
+          note: `${ocrLang} · Batch ${items.length} files`,
+        });
+        onNotify('success', t.readyToDownload, `${items.length} files · ${batch.combined.confidence}%`);
+        return;
+      }
+
       const res = await runOfflineOcr(
-        activeFile,
+        activeFile!,
         ocrLang,
         (pct, status) => {
           setProgress(pct);
@@ -78,11 +114,11 @@ export const OcrTool: React.FC<ToolProps> = ({
       setIncorrectPassword(false);
 
       await onRecordHistory({
-        fileName: activeFile.name,
+        fileName: activeFile!.name,
         outputFileName: `${baseName}.txt`,
         toolId: 'ocr-tool',
         conversionType: t.tools['ocr-tool'].name,
-        inputSize: activeFile.size,
+        inputSize: activeFile!.size,
         outputSize: res.txtBlob.size,
         status: res.text ? 'success' : 'warning',
         note: `${ocrLang} · ${res.confidence}% confidence`,
@@ -123,11 +159,11 @@ export const OcrTool: React.FC<ToolProps> = ({
     return editedText === result.text ? result.docxBlob : await buildTextDocx(editedText);
   };
 
-  const getActivePdfBlob = () => {
+  const getActivePdfBlob = async () => {
     if (!result) return null;
     return editedText === result.text
       ? result.pdfBlob
-      : buildTextPdf(editedText || '(No text detected)');
+      : await buildUnicodeTextPdf(editedText || '(No text detected)');
   };
 
   return (
@@ -136,32 +172,37 @@ export const OcrTool: React.FC<ToolProps> = ({
         t={t}
         accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
         expectedKind={['pdf', 'image']}
-        multiple={false}
+        multiple
         files={items}
         toolId="ocr-tool"
         onFilesAdded={(files) => {
-          setItems([{id: generateId(), file: files[0]}]);
+          setItems((prev) => [...prev, ...files.map((file) => ({id: generateId(), file}))]);
           setResult(null);
+          setBatchZip(null);
           setEditedText('');
           setPdfPassword(undefined);
           setPasswordPromptMode('none');
         }}
-        onRemoveFile={() => {
+        onRemoveFile={(id) => {
+          setItems((prev) => prev.filter((item) => item.id !== id));
+          setResult(null);
+          setBatchZip(null);
+        }}
+        onClearAll={() => {
           abortRef.current?.abort();
           setItems([]);
           setResult(null);
+          setBatchZip(null);
           setEditedText('');
-          setPdfPassword(undefined);
-          setPasswordPromptMode('none');
         }}
-        supportedLabel="PDF, JPG, PNG, WEBP"
+        supportedLabel="PDF, JPG, PNG, WEBP (Batch OCR enabled)"
         onValidationError={(msg) => onNotify('error', msg)}
         onInfo={(msg) => onNotify('info', msg)}
         uploadProgress={progress}
         onCancelProcessing={() => abortRef.current?.abort()}
       />
 
-      {activeFile && (
+      {items.length > 0 && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="max-w-xs w-full">
@@ -185,7 +226,7 @@ export const OcrTool: React.FC<ToolProps> = ({
             )}
           </div>
 
-          {passwordPromptMode !== 'none' && (
+          {!isBatch && activeFile && passwordPromptMode !== 'none' && (
             <PdfPasswordPrompt
               t={t}
               mode={passwordPromptMode}
@@ -206,8 +247,26 @@ export const OcrTool: React.FC<ToolProps> = ({
               className="inline-flex items-center justify-center gap-2 min-h-[46px] px-6 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors cursor-pointer"
             >
               {progress !== null && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{t.tools['ocr-tool'].actionLabel}</span>
+              <span>
+                {t.tools['ocr-tool'].actionLabel}
+                {isBatch ? ` (${items.length})` : ''}
+              </span>
             </button>
+
+            {batchZip && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!downloadBlob(batchZip, 'batch_ocr_txt.zip')) {
+                    onNotify('error', t.downloadFailedError);
+                  }
+                }}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t.downloadZip} ({formatBytes(batchZip.size)})</span>
+              </button>
+            )}
 
             {result && (
               <>
@@ -256,14 +315,16 @@ export const OcrTool: React.FC<ToolProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    try {
-                      const pdfBlob = getActivePdfBlob();
-                      if (!pdfBlob || !downloadBlob(pdfBlob, `${baseName}.pdf`)) {
+                    void (async () => {
+                      try {
+                        const pdfBlob = await getActivePdfBlob();
+                        if (!pdfBlob || !downloadBlob(pdfBlob, `${baseName}.pdf`)) {
+                          onNotify('error', t.downloadFailedError);
+                        }
+                      } catch {
                         onNotify('error', t.downloadFailedError);
                       }
-                    } catch {
-                      onNotify('error', t.downloadFailedError);
-                    }
+                    })();
                   }}
                   className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
@@ -274,10 +335,12 @@ export const OcrTool: React.FC<ToolProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const pdfBlob = getActivePdfBlob();
-                      if (pdfBlob) {
-                        void onSaveToVault(pdfBlob, `${baseName}.pdf`, 'pdf', 'ocr-tool');
-                      }
+                      void (async () => {
+                        const pdfBlob = await getActivePdfBlob();
+                        if (pdfBlob) {
+                          await onSaveToVault(pdfBlob, `${baseName}.pdf`, 'pdf', 'ocr-tool');
+                        }
+                      })();
                     }}
                     className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
                   >

@@ -13,6 +13,7 @@ interface HistoryViewProps {
   onDeleteRecord: (id: string) => void;
   onClearAll: () => void;
   onOpenTools: () => void;
+  onNotify?: (type: 'success' | 'error' | 'warning' | 'info', title: string, desc?: string) => void;
 }
 
 export const HistoryView: React.FC<HistoryViewProps> = ({
@@ -22,6 +23,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onDeleteRecord,
   onClearAll,
   onOpenTools,
+  onNotify,
 }) => {
   const [search, setSearch] = useState('');
   const [toolFilter, setToolFilter] = useState<ToolId | 'all'>('all');
@@ -41,7 +43,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const handleExportJson = () => {
     const json = JSON.stringify(records, null, 2);
     const blob = new Blob([json], {type: 'application/json'});
-    downloadBlob(blob, 'conversion-history.json');
+    if (!downloadBlob(blob, 'conversion-history.json')) {
+      onNotify?.('error', t.downloadFailedError);
+    }
   };
 
   return (

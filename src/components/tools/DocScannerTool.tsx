@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   Camera,
   CheckCircle2,
+  Crop,
   Download,
   FolderPlus,
   Loader2,
@@ -31,6 +32,7 @@ interface ScanPageItem {
   previewUrl: string;
   filter: ScanFilterMode;
   turns: number;
+  autoCrop?: boolean;
 }
 
 export const DocScannerTool: React.FC<ToolProps> = ({
@@ -42,6 +44,7 @@ export const DocScannerTool: React.FC<ToolProps> = ({
 }) => {
   const [pages, setPages] = useState<ScanPageItem[]>([]);
   const [activeFilter, setActiveFilter] = useState<ScanFilterMode>('color-boost');
+  const [autoCropDefault, setAutoCropDefault] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
@@ -76,8 +79,13 @@ export const DocScannerTool: React.FC<ToolProps> = ({
     };
   }, []);
 
-  const addRawScanBlob = async (rawBlob: Blob, filter: ScanFilterMode, turns = 0) => {
-    const processed = await processScanCanvasFilter(rawBlob, filter, turns);
+  const addRawScanBlob = async (
+    rawBlob: Blob,
+    filter: ScanFilterMode,
+    turns = 0,
+    autoCrop = autoCropDefault
+  ) => {
+    const processed = await processScanCanvasFilter(rawBlob, filter, turns, autoCrop);
     const previewUrl = createTrackedObjectUrl(processed.blob, 'scan-page');
     previewUrlsRef.current.add(previewUrl);
     setPages((prev) => [
@@ -89,6 +97,7 @@ export const DocScannerTool: React.FC<ToolProps> = ({
         previewUrl,
         filter,
         turns,
+        autoCrop: processed.autoCropped,
       },
     ]);
     setResultBlob(null);
@@ -193,11 +202,17 @@ export const DocScannerTool: React.FC<ToolProps> = ({
     }
   };
 
-  const updatePage = async (id: string, nextFilter: ScanFilterMode, nextTurns: number) => {
+  const updatePage = async (
+    id: string,
+    nextFilter: ScanFilterMode,
+    nextTurns: number,
+    nextAutoCrop?: boolean
+  ) => {
     const target = pages.find((p) => p.id === id);
     if (!target) return;
+    const useCrop = nextAutoCrop !== undefined ? nextAutoCrop : Boolean(target.autoCrop);
     try {
-      const processed = await processScanCanvasFilter(target.rawBlob, nextFilter, nextTurns);
+      const processed = await processScanCanvasFilter(target.rawBlob, nextFilter, nextTurns, useCrop);
       const nextUrl = createTrackedObjectUrl(processed.blob, 'scan-page');
       previewUrlsRef.current.add(nextUrl);
       previewUrlsRef.current.delete(target.previewUrl);
@@ -211,10 +226,14 @@ export const DocScannerTool: React.FC<ToolProps> = ({
                 previewUrl: nextUrl,
                 filter: nextFilter,
                 turns: nextTurns,
+                autoCrop: useCrop,
               }
             : p
         )
       );
+      if (nextAutoCrop && !processed.autoCropped) {
+        onNotify('info', t.scanNoEdgesDetected);
+      }
       setResultBlob(null);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : t.corruptedFileError);
@@ -330,7 +349,15 @@ export const DocScannerTool: React.FC<ToolProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoCropDefault}
+                onChange={(e) => setAutoCropDefault(e.target.checked)}
+              />
+              <span>{t.scanAutoCrop}</span>
+            </label>
             <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
               {t.scanFilterLabel}:
             </label>
@@ -392,6 +419,20 @@ export const DocScannerTool: React.FC<ToolProps> = ({
                     <option value="grayscale">{t.scanFilterGrayscale}</option>
                     <option value="bw-document">{t.scanFilterBw}</option>
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={() => void updatePage(page.id, page.filter, page.turns, !page.autoCrop)}
+                    aria-label={t.scanAutoCrop}
+                    title={t.scanAutoCrop}
+                    className={`p-1.5 rounded-lg border cursor-pointer ${
+                      page.autoCrop
+                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-600'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Crop className="w-3.5 h-3.5" />
+                  </button>
 
                   <button
                     type="button"

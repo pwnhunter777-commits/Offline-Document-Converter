@@ -1,7 +1,6 @@
 import React, {useEffect} from 'react';
 import {
   Clock,
-  FileText,
   FolderOpen,
   Grid,
   Settings,
@@ -81,9 +80,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
           className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
         >
-          <span className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-            <FileText className="w-4 h-4" />
-          </span>
+          <img
+            src="/assets/aistudio/image_1eddb680.png"
+            alt={t.appName}
+            className="w-9 h-9 object-contain shrink-0"
+          />
           <span className="font-display font-bold text-sm tracking-tight text-slate-900 dark:text-white truncate">
             {t.appShortName}
           </span>

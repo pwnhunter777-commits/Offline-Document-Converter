@@ -67,11 +67,12 @@ export async function logSecurityEvent(
     detail: event.detail,
   };
 
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openLogDb();
+    db = await openLogDb();
     const payload = await encryptPayload(full);
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(LOG_STORE, 'readwrite');
+      const tx = db!.transaction(LOG_STORE, 'readwrite');
       const store = tx.objectStore(LOG_STORE);
       store.put({id: full.id, timestamp: full.timestamp, payload} satisfies StoredSecurityRow);
       tx.oncomplete = () => resolve();
@@ -80,7 +81,7 @@ export async function logSecurityEvent(
 
     // Enforce bounded rolling log size
     const allRows = await new Promise<StoredSecurityRow[]>((resolve, reject) => {
-      const tx = db.transaction(LOG_STORE, 'readonly');
+      const tx = db!.transaction(LOG_STORE, 'readonly');
       const req = tx.objectStore(LOG_STORE).getAll();
       req.onsuccess = () => resolve((req.result as StoredSecurityRow[]) ?? []);
       req.onerror = () => reject(req.error);
@@ -89,30 +90,33 @@ export async function logSecurityEvent(
       allRows.sort((a, b) => a.timestamp - b.timestamp);
       const toDelete = allRows.slice(0, allRows.length - MAX_LOG_RECORDS);
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(LOG_STORE, 'readwrite');
+        const tx = db!.transaction(LOG_STORE, 'readwrite');
         const store = tx.objectStore(LOG_STORE);
         for (const row of toDelete) store.delete(row.id);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
     }
-    db.close();
     return full;
   } catch {
     return null;
+  } finally {
+    db?.close();
   }
 }
 
 export async function getSecurityEvents(): Promise<SecurityEventRecord[]> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openLogDb();
+    db = await openLogDb();
     const rows = await new Promise<StoredSecurityRow[]>((resolve, reject) => {
-      const tx = db.transaction(LOG_STORE, 'readonly');
+      const tx = db!.transaction(LOG_STORE, 'readonly');
       const req = tx.objectStore(LOG_STORE).getAll();
       req.onsuccess = () => resolve((req.result as StoredSecurityRow[]) ?? []);
       req.onerror = () => reject(req.error);
     });
     db.close();
+    db = null;
 
     const decrypted: SecurityEventRecord[] = [];
     for (const row of rows) {
@@ -127,20 +131,24 @@ export async function getSecurityEvents(): Promise<SecurityEventRecord[]> {
     return decrypted.sort((a, b) => b.timestamp - a.timestamp);
   } catch {
     return [];
+  } finally {
+    db?.close();
   }
 }
 
 export async function clearSecurityEvents(): Promise<void> {
+  let db: IDBDatabase | null = null;
   try {
-    const db = await openLogDb();
+    db = await openLogDb();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(LOG_STORE, 'readwrite');
+      const tx = db!.transaction(LOG_STORE, 'readwrite');
       tx.objectStore(LOG_STORE).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
   } catch {
     // Ignore when IDB is unavailable
+  } finally {
+    db?.close();
   }
 }

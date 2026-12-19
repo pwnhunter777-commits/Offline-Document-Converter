@@ -254,6 +254,9 @@ export interface TranslationDictionary {
   studioStatsEncryption: string;
   vaultSaveToVault: string;
   vaultSavedSuccess: string;
+  vaultSaveFailed: string;
+  vaultEncryptionError: string;
+  vaultSortLabel: string;
   vaultTitle: string;
   vaultSubtitle: string;
   vaultAllFiles: string;
@@ -378,6 +381,131 @@ export interface TranslationDictionary {
   qrDownloadPng: string;
   qrDownloadSvg: string;
   qrDownloadPdf: string;
+  // Dashboard Upgrade
+  dashDropTitle: string;
+  dashDropSubtitle: string;
+  dashQuickActions: string;
+  dashStorageUsed: string;
+  dashRecentDocs: string;
+  dashFavoriteDocs: string;
+  dashFrequentTools: string;
+  dashRecentActivity: string;
+  dashNoDocsYet: string;
+  dashNoActivityYet: string;
+  dashViewAll: string;
+  // Shared New Tool Keys
+  printDocument: string;
+  saveToVault: string;
+  resetFiles: string;
+  downloadFile: string;
+  downloadFailed: string;
+  conversionSuccess: string;
+  conversionFailed: string;
+  operationCancelled: string;
+  encryptedPdfError: string;
+  convertAction: string;
+  copiedToClipboard: string;
+  copyText: string;
+  portrait: string;
+  landscape: string;
+  pageSize: string;
+  fontSizeLabel: string;
+  marginLabel: string;
+  outputFormat: string;
+  sanitizedPreviewLabel: string;
+  htmlEditorLabel: string;
+  txtEditorLabel: string;
+  txtEditorPlaceholder: string;
+  includePageSeparators: string;
+  extractedTextLabel: string;
+  batchModeLabel: string;
+  batchRunAction: string;
+  // PDF Editor
+  edSelect: string;
+  edText: string;
+  edHighlight: string;
+  edUnderline: string;
+  edStrike: string;
+  edRect: string;
+  edEllipse: string;
+  edLine: string;
+  edArrow: string;
+  edDraw: string;
+  edInsertImage: string;
+  edUndo: string;
+  edDeleteSelected: string;
+  edEditMode: string;
+  edPreviewChanges: string;
+  edTextPlaceholder: string;
+  edStrokeWidth: string;
+  edPages: string;
+  edRotatePage: string;
+  edDuplicatePage: string;
+  edDeletePage: string;
+  edDragReorderHint: string;
+  edBookmarks: string;
+  edBookmarkPlaceholder: string;
+  edAddBookmark: string;
+  edNoBookmarks: string;
+  edPageNumbers: string;
+  edExportPdf: string;
+  // Background Remover
+  bgColorPicked: string;
+  bgMode: string;
+  bgFloodFill: string;
+  bgGlobal: string;
+  bgTolerance: string;
+  bgFeather: string;
+  bgTargetColor: string;
+  bgReplaceSolid: string;
+  bgClickToPick: string;
+  bgResultPreview: string;
+  bgRemoveAction: string;
+  // Compress PDF Upgrade
+  compressModeCustom: string;
+  compressModeDescCustom: string;
+  compressQualityLabel: string;
+  compressScaleLabel: string;
+  compressTargetSizeLabel: string;
+  compressBeforeLabel: string;
+  compressAfterLabel: string;
+  // Scanner Upgrade
+  scanAutoCrop: string;
+  scanNoEdgesDetected: string;
+  // Compare PDF Upgrade
+  compareAllPages: string;
+  compareChangedOnly: string;
+  compareSideBySide: string;
+  compareDiffOnly: string;
+  compareNoChangedPages: string;
+  compareChangedLabel: string;
+  compareIdenticalLabel: string;
+  // Vault Password Lock & Upgrade
+  vaultLockedTitle: string;
+  vaultLockedDesc: string;
+  vaultPasswordPlaceholder: string;
+  vaultUnlockBtn: string;
+  vaultLockNowBtn: string;
+  vaultFilterAllTypes: string;
+  vaultCopySuccess: string;
+  vaultDuplicate: string;
+  vaultPasswordTooShort: string;
+  vaultLockEnabledToast: string;
+  vaultLockDisabledToast: string;
+  // Security Center Lock & Backup
+  secBackupExportedToast: string;
+  secBackupRestoredToast: string;
+  secVaultLockTitle: string;
+  secVaultLockDesc: string;
+  secCurrentPasswordPlaceholder: string;
+  secEnableLockBtn: string;
+  secDisableLockBtn: string;
+  secBackupTitle: string;
+  secBackupDesc: string;
+  secBackupPassphrasePlaceholder: string;
+  secExportBackupBtn: string;
+  secRestoreBackupBtn: string;
+  secAutoLockLabel: string;
 }
 
 export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
@@ -568,6 +696,46 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
         shortDesc: 'Generate offline QR codes and standard barcodes as PNG, SVG, or PDF.',
         actionLabel: 'Generate Code',
       },
+      'pdf-editor': {
+        name: 'Advanced PDF Editor',
+        shortDesc: 'Annotate text, highlight, draw shapes, insert images, reorder pages, and add bookmarks.',
+        actionLabel: 'Edit PDF',
+      },
+      'pdf-to-html': {
+        name: 'PDF to HTML',
+        shortDesc: 'Convert PDF documents into clean, sanitized, offline-ready HTML files.',
+        actionLabel: 'Convert to HTML',
+      },
+      'html-to-pdf': {
+        name: 'HTML to PDF',
+        shortDesc: 'Turn sanitized HTML markup or files into crisp, paginated PDF documents.',
+        actionLabel: 'Convert to PDF',
+      },
+      'pdf-to-txt': {
+        name: 'PDF to Text',
+        shortDesc: 'Extract plain UTF-8 text from PDFs with optional page separators.',
+        actionLabel: 'Extract Text',
+      },
+      'txt-to-pdf': {
+        name: 'Text to PDF',
+        shortDesc: 'Format plain English or Tamil text files into clean, printable PDFs.',
+        actionLabel: 'Create PDF',
+      },
+      'batch-convert': {
+        name: 'Batch Converter',
+        shortDesc: 'Convert multiple PDF, Office, HTML, TXT, or image files at once into a ZIP.',
+        actionLabel: 'Run Batch',
+      },
+      'bg-remove': {
+        name: 'Background Remover',
+        shortDesc: 'Remove solid backgrounds from images locally with tolerance and feathering.',
+        actionLabel: 'Remove Background',
+      },
+      'doc-templates': {
+        name: 'Document Templates',
+        shortDesc: 'Build invoices, resumes, letters, and certificates to print or export as PDF.',
+        actionLabel: 'Export Template',
+      },
     },
     imgPageSize: 'Page Size',
     imgPageFit: 'Fit to Image',
@@ -678,7 +846,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       'Every conversion runs in local browser memory using WebAssembly, Canvas, and Web Workers. PDF passwords are never stored, HTML previews are strictly sanitized, and local IndexedDB records use AES-GCM encryption when supported.',
     settingsAboutTitle: 'About Offline Document Studio',
     settingsAboutBody:
-      'An all-in-one installable PWA document studio with 21 local tools and an encrypted document vault.',
+      'An all-in-one installable PWA document studio with 29 local tools and an encrypted document vault.',
     settingsVersionLabel: 'Studio Version',
     settingsInstalledStatus: 'Installed as Standalone App',
     settingsNotInstalledStatus: 'Running in Browser',
@@ -729,6 +897,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     studioStatsEncryption: 'Vault Encryption',
     vaultSaveToVault: 'Save to My Documents',
     vaultSavedSuccess: 'Saved securely to My Documents.',
+    vaultSaveFailed: 'Could not save to My Documents.',
+    vaultEncryptionError: 'Local encryption is unavailable, so this file was not saved unencrypted. Enable Web Crypto or disable encryption in Security settings.',
+    vaultSortLabel: 'Sort documents',
     vaultTitle: 'My Documents Vault',
     vaultSubtitle: 'Organize, search, favorite, and reuse documents locally inside IndexedDB.',
     vaultAllFiles: 'All Files',
@@ -854,6 +1025,131 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     qrDownloadPng: 'Download PNG',
     qrDownloadSvg: 'Download SVG',
     qrDownloadPdf: 'Download PDF Sheet',
+    // Dashboard Upgrade
+    dashDropTitle: 'Drop files here to get started',
+    dashDropSubtitle: 'PDF, DOCX, XLSX, PPTX, HTML, TXT, CSV, JPG, PNG, or WEBP — processed locally.',
+    dashQuickActions: 'Quick Actions',
+    dashStorageUsed: 'Vault Storage',
+    dashRecentDocs: 'Recent Documents',
+    dashFavoriteDocs: 'Favorites',
+    dashFrequentTools: 'Frequently Used Tools',
+    dashRecentActivity: 'Recent Activity',
+    dashNoDocsYet: 'No saved documents yet.',
+    dashNoActivityYet: 'No recent activity yet.',
+    dashViewAll: 'View all',
+    // Shared New Tool Keys
+    printDocument: 'Print',
+    saveToVault: 'Save to My Documents',
+    resetFiles: 'Reset Files',
+    downloadFile: 'Download File',
+    downloadFailed: 'Could not start file download. Try again or save to My Documents.',
+    conversionSuccess: 'Conversion completed successfully.',
+    conversionFailed: 'Conversion failed. Please verify the file and try again.',
+    operationCancelled: 'Operation cancelled.',
+    encryptedPdfError: 'This PDF is password-protected. Unlock or export an unencrypted copy first.',
+    convertAction: 'Convert',
+    copiedToClipboard: 'Copied to clipboard.',
+    copyText: 'Copy Text',
+    portrait: 'Portrait',
+    landscape: 'Landscape',
+    pageSize: 'Page Size',
+    fontSizeLabel: 'Font Size',
+    marginLabel: 'Margins',
+    outputFormat: 'Output Format',
+    sanitizedPreviewLabel: 'Sanitized Preview',
+    htmlEditorLabel: 'HTML Source',
+    txtEditorLabel: 'Plain Text',
+    txtEditorPlaceholder: 'Paste or type text here...',
+    includePageSeparators: 'Include page separators',
+    extractedTextLabel: 'Extracted Text',
+    batchModeLabel: 'Batch Output Mode',
+    batchRunAction: 'Convert All Files',
+    // PDF Editor
+    edSelect: 'Select',
+    edText: 'Text',
+    edHighlight: 'Highlight',
+    edUnderline: 'Underline',
+    edStrike: 'Strikethrough',
+    edRect: 'Rectangle',
+    edEllipse: 'Ellipse',
+    edLine: 'Line',
+    edArrow: 'Arrow',
+    edDraw: 'Draw',
+    edInsertImage: 'Insert Image',
+    edUndo: 'Undo',
+    edDeleteSelected: 'Delete Selected',
+    edEditMode: 'Edit Mode',
+    edPreviewChanges: 'Preview Changes',
+    edTextPlaceholder: 'Enter annotation text...',
+    edStrokeWidth: 'Stroke Width',
+    edPages: 'Pages',
+    edRotatePage: 'Rotate 90°',
+    edDuplicatePage: 'Duplicate Page',
+    edDeletePage: 'Delete Page',
+    edDragReorderHint: 'Drag thumbnails to reorder pages.',
+    edBookmarks: 'Bookmarks',
+    edBookmarkPlaceholder: 'Bookmark label...',
+    edAddBookmark: 'Add Bookmark',
+    edNoBookmarks: 'No bookmarks added yet.',
+    edPageNumbers: 'Add page numbers',
+    edExportPdf: 'Export Edited PDF',
+    // Background Remover
+    bgColorPicked: 'Target color updated.',
+    bgMode: 'Removal Mode',
+    bgFloodFill: 'Connected Edges (Flood Fill)',
+    bgGlobal: 'All Matching Pixels (Global)',
+    bgTolerance: 'Color Tolerance',
+    bgFeather: 'Edge Feathering',
+    bgTargetColor: 'Target Color',
+    bgReplaceSolid: 'Replace with solid color',
+    bgClickToPick: 'Click anywhere on the original image to pick the background color.',
+    bgResultPreview: 'Result Preview',
+    bgRemoveAction: 'Remove Background',
+    // Compress PDF Upgrade
+    compressModeCustom: 'Custom Settings',
+    compressModeDescCustom: 'Tune JPEG quality, resolution scale, or target a maximum file size.',
+    compressQualityLabel: 'JPEG Quality (%)',
+    compressScaleLabel: 'Resolution Scale',
+    compressTargetSizeLabel: 'Target Max Size (KB, optional)',
+    compressBeforeLabel: 'Before',
+    compressAfterLabel: 'After',
+    // Scanner Upgrade
+    scanAutoCrop: 'Auto-detect & crop document edges',
+    scanNoEdgesDetected: 'No clear page edges detected. Try a darker, higher-contrast background.',
+    // Compare PDF Upgrade
+    compareAllPages: 'All Pages',
+    compareChangedOnly: 'Changed Only',
+    compareSideBySide: 'Side-by-Side',
+    compareDiffOnly: 'Visual Diff',
+    compareNoChangedPages: 'No visual or text changes detected across pages.',
+    compareChangedLabel: 'Changed',
+    compareIdenticalLabel: 'Identical',
+    // Vault Password Lock & Upgrade
+    vaultLockedTitle: 'Vault is Locked',
+    vaultLockedDesc: 'Enter your vault password to unlock and access your saved documents.',
+    vaultPasswordPlaceholder: 'Enter vault password',
+    vaultUnlockBtn: 'Unlock Vault',
+    vaultLockNowBtn: 'Lock Now',
+    vaultFilterAllTypes: 'All Types',
+    vaultCopySuccess: 'Document duplicated.',
+    vaultDuplicate: 'Duplicate',
+    vaultPasswordTooShort: 'Password must be at least 8 characters long.',
+    vaultLockEnabledToast: 'Vault password lock enabled.',
+    vaultLockDisabledToast: 'Vault password lock disabled.',
+    // Security Center Lock & Backup
+    secBackupExportedToast: 'Encrypted backup (.odcvault) downloaded.',
+    secBackupRestoredToast: 'Encrypted backup restored to vault.',
+    secVaultLockTitle: 'Vault Password Lock',
+    secVaultLockDesc: 'Protect saved documents with an in-memory key derived from your password. Passwords are never stored.',
+    secCurrentPasswordPlaceholder: 'Current vault password',
+    secEnableLockBtn: 'Enable Password Lock',
+    secDisableLockBtn: 'Disable Password Lock',
+    secBackupTitle: 'Encrypted Vault Backup & Restore',
+    secBackupDesc: 'Export or restore all vault documents in a single password-encrypted .odcvault file.',
+    secBackupPassphrasePlaceholder: 'Backup passphrase (min 8 chars)',
+    secExportBackupBtn: 'Export Encrypted Backup',
+    secRestoreBackupBtn: 'Restore Backup',
+    secAutoLockLabel: 'Auto-lock vault after inactivity (minutes)',
   },
   ta: {
     appName: 'ஆஃப்லைன் ஆவண ஸ்டுடியோ',
@@ -1042,6 +1338,46 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
         shortDesc: 'ஆஃப்லைனில் QR குறியீடு மற்றும் பார்கோடுகளை PNG, SVG, PDF ஆக உருவாக்கவும்.',
         actionLabel: 'குறியீட்டை உருவாக்கு',
       },
+      'pdf-editor': {
+        name: 'மேம்பட்ட PDF திருத்தி',
+        shortDesc: 'உரை, ஹைலைட், வடிவங்கள், படங்கள், பக்க வரிசை மற்றும் புக்மார்க்குகளைச் சேர்க்கவும்.',
+        actionLabel: 'PDF திருத்து',
+      },
+      'pdf-to-html': {
+        name: 'PDF → HTML',
+        shortDesc: 'PDF ஆவணங்களைப் பாதுகாப்பான, ஆஃப்லைன் HTML கோப்புகளாக மாற்றவும்.',
+        actionLabel: 'HTML ஆக மாற்று',
+      },
+      'html-to-pdf': {
+        name: 'HTML → PDF',
+        shortDesc: 'HTML உள்ளடக்கத்தைத் தெளிவான PDF பக்கங்களாக மாற்றவும்.',
+        actionLabel: 'PDF ஆக மாற்று',
+      },
+      'pdf-to-txt': {
+        name: 'PDF → உரை (TXT)',
+        shortDesc: 'பக்கப் பிரிப்பான்களுடன் PDF-லிருந்து எளிய UTF-8 உரையைப் பிரித்தெடுக்கவும்.',
+        actionLabel: 'உரையைப் பிரித்தெடு',
+      },
+      'txt-to-pdf': {
+        name: 'உரை (TXT) → PDF',
+        shortDesc: 'தமிழ் மற்றும் ஆங்கில எளிய உரையை அழகிய PDF ஆக மாற்றவும்.',
+        actionLabel: 'PDF உருவாக்கு',
+      },
+      'batch-convert': {
+        name: 'தொகுப்பு மாற்றி',
+        shortDesc: 'பல PDF, Office, HTML, TXT அல்லது படங்களை ஒரே நேரத்தில் ZIP-ஆக மாற்றவும்.',
+        actionLabel: 'தொகுப்பை இயக்கு',
+      },
+      'bg-remove': {
+        name: 'பின்னணி நீக்கி',
+        shortDesc: 'படங்களின் ஒற்றை நிறப் பின்னணியை உள்ளூரிலேயே துல்லியமாக நீக்கவும்.',
+        actionLabel: 'பின்னணியை நீக்கு',
+      },
+      'doc-templates': {
+        name: 'ஆவண வார்ப்புருக்கள்',
+        shortDesc: 'விலைப்பட்டியல், சுயவிவரம், கடிதம் மற்றும் சான்றிதழ்களை உருவாக்கி அச்சிடவும்.',
+        actionLabel: 'வார்ப்புருவை ஏற்றுமதி செய்',
+      },
     },
     imgPageSize: 'பக்க அளவு',
     imgPageFit: 'படத்தின் அளவு',
@@ -1149,7 +1485,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     settingsPrivacyBody:
       'எல்லா செயலாக்கமும் WebAssembly, Canvas மற்றும் Web Workers மூலம் உள்ளூரிலேயே நடைபெறுகிறது. PDF கடவுச்சொற்கள் எங்கும் சேமிக்கப்படுவதில்லை.',
     settingsAboutTitle: 'ஆஃப்லைன் ஆவண ஸ்டுடியோ பற்றி',
-    settingsAboutBody: '21 உள்ளூர் கருவிகள் மற்றும் மறைகுறியாக்கப்பட்ட ஆவணப் பெட்டகத்துடன் கூடிய PWA செயலி.',
+    settingsAboutBody: '29 உள்ளூர் கருவிகள் மற்றும் மறைகுறியாக்கப்பட்ட ஆவணப் பெட்டகத்துடன் கூடிய PWA செயலி.',
     settingsVersionLabel: 'பதிப்பு',
     settingsInstalledStatus: 'செயலியாக நிறுவப்பட்டுள்ளது',
     settingsNotInstalledStatus: 'உலாவியில் இயங்குகிறது',
@@ -1198,6 +1534,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     studioStatsEncryption: 'பெட்டகப் பாதுகாப்பு',
     vaultSaveToVault: 'என் ஆவணங்களில் சேமி',
     vaultSavedSuccess: 'என் ஆவணங்களில் பாதுகாப்பாகச் சேமிக்கப்பட்டது.',
+    vaultSaveFailed: 'என் ஆவணங்களில் சேமிக்க முடியவில்லை.',
+    vaultEncryptionError: 'உள்ளூர் மறைகுறியாக்கம் கிடைக்காததால், கோப்பு பாதுகாப்பின்றி சேமிக்கப்படவில்லை. பாதுகாப்பு அமைப்புகளைச் சரிபார்க்கவும்.',
+    vaultSortLabel: 'ஆவணங்களை வரிசைப்படுத்து',
     vaultTitle: 'என் ஆவணப் பெட்டகம்',
     vaultSubtitle: 'உள்ளூர் IndexedDB-ல் ஆவணங்களைக் கோப்புறைகள், பிடித்தவை மற்றும் மறுசுழற்சி தொட்டியுடன் நிர்வகிக்கவும்.',
     vaultAllFiles: 'அனைத்து கோப்புகள்',
@@ -1322,5 +1661,130 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     qrDownloadPng: 'PNG பதிவிறக்கு',
     qrDownloadSvg: 'SVG பதிவிறக்கு',
     qrDownloadPdf: 'PDF பதிவிறக்கு',
+    // Dashboard Upgrade
+    dashDropTitle: 'தொடங்க கோப்புகளை இங்கே இடவும்',
+    dashDropSubtitle: 'PDF, DOCX, XLSX, PPTX, HTML, TXT, CSV, JPG, PNG, WEBP — அனைத்தும் உள்ளூரிலேயே செயலாக்கப்படும்.',
+    dashQuickActions: 'விரைவு செயல்கள்',
+    dashStorageUsed: 'பெட்டக சேமிப்பு',
+    dashRecentDocs: 'சமீபத்திய ஆவணங்கள்',
+    dashFavoriteDocs: 'பிடித்தவை',
+    dashFrequentTools: 'அடிக்கடி பயன்படுத்தும் கருவிகள்',
+    dashRecentActivity: 'சமீபத்திய செயல்பாடுகள்',
+    dashNoDocsYet: 'இதுவரை ஆவணங்கள் சேமிக்கப்படவில்லை.',
+    dashNoActivityYet: 'சமீபத்திய செயல்பாடுகள் எதுவும் இல்லை.',
+    dashViewAll: 'அனைத்தையும் பார்',
+    // Shared New Tool Keys
+    printDocument: 'அச்சிடு',
+    saveToVault: 'என் ஆவணங்களில் சேமி',
+    resetFiles: 'கோப்புகளை மீட்டமை',
+    downloadFile: 'கோப்பைப் பதிவிறக்கு',
+    downloadFailed: 'கோப்பைப் பதிவிறக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
+    conversionSuccess: 'மாற்றம் வெற்றிகரமாக முடிந்தது.',
+    conversionFailed: 'மாற்றம் தோல்வியடைந்தது. கோப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.',
+    operationCancelled: 'செயல் ரத்து செய்யப்பட்டது.',
+    encryptedPdfError: 'இந்த PDF கடவுச்சொல்லால் பூட்டப்பட்டுள்ளது. முதலில் பூட்டற்ற நகலைப் பயன்படுத்தவும்.',
+    convertAction: 'மாற்று',
+    copiedToClipboard: 'கிளிப்போர்டுக்கு நகலெடுக்கப்பட்டது.',
+    copyText: 'உரையை நகலெடு',
+    portrait: 'செங்குத்து',
+    landscape: 'கிடைமட்டம்',
+    pageSize: 'பக்க அளவு',
+    fontSizeLabel: 'எழுத்து அளவு',
+    marginLabel: 'விளிம்புகள்',
+    outputFormat: 'வெளியீட்டு வடிவம்',
+    sanitizedPreviewLabel: 'பாதுகாக்கப்பட்ட முன்னோட்டம்',
+    htmlEditorLabel: 'HTML மூல உரை',
+    txtEditorLabel: 'எளிய உரை',
+    txtEditorPlaceholder: 'உரையை இங்கே ஒட்டவும் அல்லது தட்டச்சு செய்யவும்...',
+    includePageSeparators: 'பக்கப் பிரிப்பான்களைச் சேர்',
+    extractedTextLabel: 'பிரித்தெடுக்கப்பட்ட உரை',
+    batchModeLabel: 'தொகுப்பு வெளியீட்டு முறை',
+    batchRunAction: 'அனைத்தையும் மாற்று',
+    // PDF Editor
+    edSelect: 'தேர்ந்தெடு',
+    edText: 'உரை',
+    edHighlight: 'ஹைலைட்',
+    edUnderline: 'அடிக்கோடு',
+    edStrike: 'வெட்டுக்கோடு',
+    edRect: 'செவ்வகம்',
+    edEllipse: 'நீள்வட்டம்',
+    edLine: 'கோடு',
+    edArrow: 'அம்புக்குறி',
+    edDraw: 'வரைக',
+    edInsertImage: 'படம் சேர்',
+    edUndo: 'செயல்தவிர்',
+    edDeleteSelected: 'தேர்ந்தெடுத்ததை நீக்கு',
+    edEditMode: 'திருத்தும் பயன்முறை',
+    edPreviewChanges: 'மாற்றங்களை முன்னோட்டமிடு',
+    edTextPlaceholder: 'குறிப்பு உரையை உள்ளிடவும்...',
+    edStrokeWidth: 'கோட்டின் தடிமன்',
+    edPages: 'பக்கங்கள்',
+    edRotatePage: '90° சுழற்று',
+    edDuplicatePage: 'பக்கத்தை நகலெடு',
+    edDeletePage: 'பக்கத்தை நீக்கு',
+    edDragReorderHint: 'பக்க வரிசையை மாற்ற இழுத்து விடுங்கள்.',
+    edBookmarks: 'புக்மார்க்குகள்',
+    edBookmarkPlaceholder: 'புக்மார்க் பெயர்...',
+    edAddBookmark: 'புக்மார்க் சேர்',
+    edNoBookmarks: 'இதுவரை புக்மார்க்குகள் இல்லை.',
+    edPageNumbers: 'பக்க எண்களைச் சேர்',
+    edExportPdf: 'திருத்திய PDF-ஐ ஏற்றுமதி செய்',
+    // Background Remover
+    bgColorPicked: 'இலக்கு நிறம் தேர்ந்தெடுக்கப்பட்டது.',
+    bgMode: 'நீக்கும் முறை',
+    bgFloodFill: 'இணைந்த விளிம்புகள் (Flood Fill)',
+    bgGlobal: 'அனைத்து ஒத்த புள்ளிகளும் (Global)',
+    bgTolerance: 'நிற சகிப்புத்தன்மை',
+    bgFeather: 'விளிம்பு மென்மை',
+    bgTargetColor: 'இலக்கு நிறம்',
+    bgReplaceSolid: 'ஒற்றை நிறத்தால் மாற்று',
+    bgClickToPick: 'பின்னணி நிறத்தைத் தேர்ந்தெடுக்க அசல் படத்தைக் கிளிக் செய்யவும்.',
+    bgResultPreview: 'முடிவு முன்னோட்டம்',
+    bgRemoveAction: 'பின்னணியை நீக்கு',
+    // Compress PDF Upgrade
+    compressModeCustom: 'தனிப்பயன் அமைப்பு',
+    compressModeDescCustom: 'தரம், அளவு அல்லது அதிகபட்ச கோப்பு அளவை நீங்களே அமைக்கவும்.',
+    compressQualityLabel: 'JPEG தரம் (%)',
+    compressScaleLabel: 'தெளிவுத்திறன் அளவு',
+    compressTargetSizeLabel: 'இலக்கு அதிகபட்ச அளவு (KB)',
+    compressBeforeLabel: 'முன்பு',
+    compressAfterLabel: 'பின்பு',
+    // Scanner Upgrade
+    scanAutoCrop: 'ஆவண விளிம்புகளைத் தானாகக் கண்டறிந்து வெட்டு',
+    scanNoEdgesDetected: 'தெளிவான ஆவண விளிம்புகள் கிடைக்கவில்லை. வேறு பின்னணியில் முயற்சிக்கவும்.',
+    // Compare PDF Upgrade
+    compareAllPages: 'அனைத்து பக்கங்கள்',
+    compareChangedOnly: 'மாறியவை மட்டும்',
+    compareSideBySide: 'பக்கவாட்டு பார்வை',
+    compareDiffOnly: 'வேறுபாட்டுப் படம்',
+    compareNoChangedPages: 'பக்கங்களில் எந்த மாற்றமும் கண்டறியப்படவில்லை.',
+    compareChangedLabel: 'மாறியது',
+    compareIdenticalLabel: 'ஒரே மாதிரி',
+    // Vault Password Lock & Upgrade
+    vaultLockedTitle: 'பெட்டகம் பூட்டப்பட்டுள்ளது',
+    vaultLockedDesc: 'சேமிக்கப்பட்ட ஆவணங்களைப் பார்க்க உங்கள் கடவுச்சொல்லை உள்ளிடவும்.',
+    vaultPasswordPlaceholder: 'பெட்டகக் கடவுச்சொல்',
+    vaultUnlockBtn: 'பெட்டகத்தைத் திற',
+    vaultLockNowBtn: 'இப்போதே பூட்டு',
+    vaultFilterAllTypes: 'அனைத்து வகைகள்',
+    vaultCopySuccess: 'ஆவணம் நகலெடுக்கப்பட்டது.',
+    vaultDuplicate: 'நகலெடு',
+    vaultPasswordTooShort: 'கடவுச்சொல் குறைந்தது 8 எழுத்துக்கள் இருக்க வேண்டும்.',
+    vaultLockEnabledToast: 'பெட்டகக் கடவுச்சொல் பூட்டு இயக்கப்பட்டது.',
+    vaultLockDisabledToast: 'பெட்டகக் கடவுச்சொல் பூட்டு நிறுத்தப்பட்டது.',
+    // Security Center Lock & Backup
+    secBackupExportedToast: 'மறைகுறியாக்கப்பட்ட காப்பு (.odcvault) பதிவிறக்கப்பட்டது.',
+    secBackupRestoredToast: 'காப்புக் கோப்பு பெட்டகத்தில் மீட்டெடுக்கப்பட்டது.',
+    secVaultLockTitle: 'பெட்டகக் கடவுச்சொல் பூட்டு',
+    secVaultLockDesc: 'உங்கள் கடவுச்சொல் மூலம் ஆவணங்களைப் பாதுகாக்கவும். கடவுச்சொல் எங்கும் சேமிக்கப்படாது.',
+    secCurrentPasswordPlaceholder: 'தற்போதைய கடவுச்சொல்',
+    secEnableLockBtn: 'பூட்டை இயக்கு',
+    secDisableLockBtn: 'பூட்டை நிறுத்து',
+    secBackupTitle: 'மறைகுறியாக்கப்பட்ட காப்பு & மீட்டெடுப்பு',
+    secBackupDesc: 'அனைத்து ஆவணங்களையும் கடவுச்சொல் பூட்டிய .odcvault கோப்பாக ஏற்றுமதி அல்லது மீட்டெடுக்கவும்.',
+    secBackupPassphrasePlaceholder: 'காப்பு கடவுச்சொல் (குறைந்தது 8 எழுத்து)',
+    secExportBackupBtn: 'காப்பு ஏற்றுமதி செய்',
+    secRestoreBackupBtn: 'காப்பை மீட்டெடு',
+    secAutoLockLabel: 'செயலற்ற நேரத்திற்குப் பிறகு தானாகப் பூட்டு (நிமிடங்கள்)',
   },
 };

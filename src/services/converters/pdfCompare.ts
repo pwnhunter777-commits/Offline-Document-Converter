@@ -5,10 +5,14 @@ import {
   renderPdfPageToCanvas,
   yieldToMainThread,
 } from '../pdfEngine';
+import {escapeHtml} from '../security';
 
 export interface PageCompareResult {
   pageNumber: number;
   similarityPercent: number;
+  changed: boolean;
+  pageADataUrl: string | null;
+  pageBDataUrl: string | null;
   diffDataUrl: string | null;
   addedLines: string[];
   removedLines: string[];
@@ -22,6 +26,67 @@ export interface PdfCompareReport {
   pagesB: number;
   overallSimilarityPercent: number;
   pages: PageCompareResult[];
+}
+
+export function buildCompareHtmlReport(report: PdfCompareReport): string {
+  const safeA = escapeHtml(report.fileAName);
+  const safeB = escapeHtml(report.fileBName);
+
+  const pageSections = report.pages
+    .map((p) => {
+      const added = p.addedLines
+        .map((l) => `<div class="line add">+ ${escapeHtml(l)}</div>`)
+        .join('');
+      const removed = p.removedLines
+        .map((l) => `<div class="line rem">- ${escapeHtml(l)}</div>`)
+        .join('');
+      const badge = p.changed
+        ? '<span class="tag changed">Changed</span>'
+        : '<span class="tag same">Identical</span>';
+
+      return `<section class="page">
+        <div class="page-head">
+          <h2>Page ${p.pageNumber} ${badge}</h2>
+          <span class="sim">${p.similarityPercent}% match</span>
+        </div>
+        <div class="stats">+${p.addedLines.length} added · -${p.removedLines.length} removed · ${p.unchangedCount} unchanged</div>
+        ${removed}${added}
+      </section>`;
+    })
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>PDF Comparison Report</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; background: #f8fafc; margin: 0; padding: 24px; }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  header { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  .page { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+  .page-head { display: flex; justify-content: space-between; align-items: center; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  h2 { margin: 0; font-size: 16px; }
+  .meta, .stats, .sim { font-size: 13px; color: #475569; font-family: ui-monospace, monospace; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 6px; margin-left: 8px; }
+  .tag.changed { background: #fef2f2; color: #b91c1c; }
+  .tag.same { background: #ecfdf5; color: #047857; }
+  .line { font-family: ui-monospace, monospace; font-size: 12px; padding: 4px 8px; border-radius: 6px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+  .line.add { background: #ecfdf5; color: #065f46; }
+  .line.rem { background: #fef2f2; color: #991b1b; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>PDF Comparison Report</h1>
+    <div class="meta">${safeA} (${report.pagesA}p) vs ${safeB} (${report.pagesB}p) — Overall Similarity: ${report.overallSimilarityPercent}%</div>
+  </header>
+  ${pageSections}
+</div>
+</body>
+</html>`;
 }
 
 export async function comparePdfDocuments(
@@ -58,12 +123,16 @@ export async function comparePdfDocuments(
       const removedLines = linesA.filter((line) => !setB.has(line));
       const unchangedCount = linesB.filter((line) => setA.has(line)).length;
 
+      let pageADataUrl: string | null = null;
+      let pageBDataUrl: string | null = null;
       let diffDataUrl: string | null = null;
       let visualSim = addedLines.length === 0 && removedLines.length === 0 ? 100 : 50;
 
       if (p <= docA.numPages && p <= docB.numPages) {
         const cA = await renderPdfPageToCanvas(docA, p, 0.75);
         const cB = await renderPdfPageToCanvas(docB, p, 0.75);
+        pageADataUrl = cA.toDataURL('image/jpeg', 0.8);
+        pageBDataUrl = cB.toDataURL('image/jpeg', 0.8);
 
         const w = Math.max(cA.width, cB.width);
         const h = Math.max(cA.height, cB.height);
@@ -128,13 +197,29 @@ export async function comparePdfDocuments(
         cB.width = 0;
         cB.height = 0;
       } else {
+        if (p <= docA.numPages) {
+          const cA = await renderPdfPageToCanvas(docA, p, 0.75);
+          pageADataUrl = cA.toDataURL('image/jpeg', 0.8);
+          cA.width = 0;
+          cA.height = 0;
+        }
+        if (p <= docB.numPages) {
+          const cB = await renderPdfPageToCanvas(docB, p, 0.75);
+          pageBDataUrl = cB.toDataURL('image/jpeg', 0.8);
+          cB.width = 0;
+          cB.height = 0;
+        }
         visualSim = 0;
       }
 
+      const changed = addedLines.length > 0 || removedLines.length > 0 || visualSim < 100;
       simSum += visualSim;
       pages.push({
         pageNumber: p,
         similarityPercent: visualSim,
+        changed,
+        pageADataUrl,
+        pageBDataUrl,
         diffDataUrl,
         addedLines,
         removedLines,
